@@ -11,7 +11,7 @@ export default function ReleaseInfo() {
       .then((r) => (r.ok ? r.json() : null))
       .then((rel) => {
         if (!rel) return;
-        const zip = (rel.assets || []).find((a) => a.name === "Kothok-portable.zip");
+        const zip = (rel.assets || []).find((a) => a.name === "Kothok-Setup.exe"); // was Kothok-portable.zip
         setInfo({
           version: rel.tag_name,
           size: zip ? Math.round(zip.size / 1048576) : null,
@@ -29,7 +29,7 @@ export default function ReleaseInfo() {
           {info.size ? ` · ${info.size} MB` : ""}
         </>
       ) : (
-        "Windows 10/11 · 64-bit · ভয়েস মডেলসহ portable zip"
+        "Windows 10/11 · 64-bit · ইনস্টলার বা portable zip"
       )}
     </p>
   );

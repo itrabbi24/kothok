@@ -4,3 +4,4 @@ sherpa-onnx>=1.12,<2
 pystray>=0.19,<1
 pillow>=10,<12
 customtkinter>=5.2,<6
+avro.py>=2025.1

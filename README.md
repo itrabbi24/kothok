@@ -37,7 +37,8 @@
 ### মূল বৈশিষ্ট্য
 
 - **১০০% অফলাইন** — ইন্টারনেট, ক্লাউড বা কোনো API লাগে না। আপনার ভয়েস কখনো আপনার পিসির বাইরে যায় না।
-- **ইনস্টল লাগে না (portable)** — zip খুলুন, `Kothok.exe` চালান। পেনড্রাইভে করেও নেওয়া যায়।
+- **Avro-র মতো বাংলা টাইপিং (নতুন, v2.9)** — **F12** চাপুন, ইংরেজি অক্ষরে লিখুন: `ami` → আমি, `somossa` → সমস্যা। ডিকশনারি থেকে শব্দ সাজেশন আসে, **↑ ↓** দিয়ে অন্য শব্দ বাছাই করুন — কোনটা বাছলেন তা মনে রাখে। উপরে ডানে ছোট একটা floating bar থাকে (বাংলা / EN সুইচ আর মাইক), যেখানে খুশি টেনে রাখা যায়।
+- **ইনস্টলার বা portable** — `Kothok-Setup.exe` দিয়ে সাধারণ অ্যাপের মতো ইনস্টল করুন (admin লাগে না, Start menu-তে আসে, Uninstall করা যায়), অথবা portable zip খুলে চালান।
 - **বাংলা + English মিশিয়ে** বলা যায়, অথবা শুধু বাংলার জন্য দ্রুত মোড।
 - **Hold-to-talk** অথবা **Press to start/stop** — দুই রকম মোড।
 - **নিজের মতো শর্টকাট** সেট করা যায়।
@@ -55,12 +56,11 @@
 
 ## ব্যবহার করার নিয়ম
 
-1. [Releases](https://github.com/itrabbi24/kothok/releases/latest) পেজ থেকে **`Kothok-portable.zip`** ডাউনলোড করুন (~৩৫০ MB, ভয়েস মডেলসহ)।
-2. zip-টা যেকোনো জায়গায় extract করুন, যেমন `D:\Kothok`।
-   > Program Files-এ না রাখাই ভালো — তাহলে auto update কাজ করবে না।
-3. `Kothok.exe` চালান। প্রথমবার সেটিংস উইন্ডো খুলবে।
-4. উইন্ডো বন্ধ করলে অ্যাপ tray-তে চলে যায় (ঘড়ির পাশে সবুজ টাইলের উপর লাল সূর্য আর মাইক)।
-5. যেকোনো লেখার জায়গায় ক্লিক করুন → **Alt+R চেপে ধরে কথা বলুন → ছেড়ে দিন।**
+1. [Releases](https://github.com/itrabbi24/kothok/releases/latest) পেজ থেকে **`Kothok-Setup.exe`** ডাউনলোড করে চালান (~১৯০ MB, ভয়েস মডেল ও ডিকশনারিসহ)। Admin লাগে না; `%LOCALAPPDATA%\Programs\Kothok`-এ ইনস্টল হয়।
+   - Portable চাইলে **`Kothok-portable.zip`** নিয়ে যেকোনো ফোল্ডারে extract করুন, যেমন `D:\Kothok` (Program Files-এ নয় — তাহলে auto update কাজ করবে না)।
+2. Kothok চালান (Start menu থেকে)। প্রথমবার সেটিংস উইন্ডো খুলবে।
+3. উইন্ডো বন্ধ করলে অ্যাপ tray-তে চলে যায় (ঘড়ির পাশে সবুজ টাইলের উপর লাল সূর্য আর মাইক)।
+4. যেকোনো লেখার জায়গায় ক্লিক করুন → **Alt+R চেপে ধরে কথা বলুন → ছেড়ে দিন।**
 
 > Windows SmartScreen "Windows protected your PC" দেখালে **More info → Run anyway** চাপুন। (exe-টা code-signed না, তাই এই সতর্কবার্তা আসে।)
 
@@ -88,6 +88,7 @@ Tray icon-এ right-click করলে পাবেন: dictation চালু/�
 | **Digits** | সংখ্যা যেমন বলা হয়েছে / সব বাংলা ০-৯ / সব English 0-9 |
 | **Voice punctuation** | "দাঁড়ি" → । , "কমা" → , , "প্রশ্নবোধক" → ? , "বিস্ময়সূচক" → ! , "কোলন", "সেমিকোলন", "হাইফেন", "নতুন লাইন", "নতুন অনুচ্ছেদ" |
 | **Save dictation history** | লেখাগুলো `history.json`-এ রাখা হবে কিনা (History বাটনে খুঁজে কপি করা যায়) |
+| **বাংলা টাইপিং** | On/off key (F12 / Ctrl+Space / Ctrl+Alt+B / Off), floating bar-এর জায়গা (অথবা Hidden), ডিকশনারি সাজেশন চালু/বন্ধ |
 | **Insert by** | *Paste* (দ্রুত, ক্লিপবোর্ড আগের মতো ফিরিয়ে দেয়) / *Type characters* (যেখানে paste চলে না) |
 
 সেটিংস `Kothok.exe`-এর পাশেই `config.json`-এ সেভ থাকে, তাই ফোল্ডার কপি করলে সেটিংসও সাথে যায়।
@@ -163,6 +164,8 @@ Issue বা Pull Request সবসময় স্বাগত। বাগ র
 
 - স্পিচ রিকগনিশন: [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0), বাংলা zipformer আর whisper base মডেল sherpa-onnx-এর release থেকে নেওয়া।
 - UI: [customtkinter](https://github.com/TomSchimansky/CustomTkinter), tray: [pystray](https://github.com/moses-palmer/pystray)।
+- বাংলা টাইপিং: [avro.py](https://github.com/hitblast/avro.py) (MIT, Avro Phonetic নিয়ম); শব্দ সাজেশনের ডিকশনারি ও pattern [OpenBangla/upodesh](https://github.com/OpenBangla/upodesh) (MIT) থেকে — `dict/` ফোল্ডারে, লাইসেন্স `dict/LICENSE-upodesh.txt`। Avro Keyboard-এর নির্মাতা OmicronLab-কে ধন্যবাদ।
+- ইনস্টলার: [Inno Setup](https://jrsoftware.org/isinfo.php)।
 
 কথক [MIT License](LICENSE)-এর অধীনে ওপেন সোর্স।
 

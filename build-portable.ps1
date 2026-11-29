@@ -24,7 +24,7 @@ $zip = Join-Path $PSScriptRoot 'dist\Kothok-portable.zip'
 if (Test-Path $zip) { Remove-Item $zip -Force }
 # Compress-Archive failed on locked files (AV scanning) - tar.exe ships with Windows 10+
 # Compress-Archive -Path $dist -DestinationPath $zip -CompressionLevel Optimal
-foreach ($f in 'app.log', 'config.json', 'history.json') { $p = Join-Path $dist $f; if (Test-Path $p) { Remove-Item $p -Force } }
+foreach ($f in 'app.log', 'config.json', 'history.json', 'typing_learned.json') { $p = Join-Path $dist $f; if (Test-Path $p) { Remove-Item $p -Force } }
 Push-Location (Join-Path $PSScriptRoot 'dist')
 tar.exe -a -c -f 'Kothok-portable.zip' 'Kothok'
 $code = $LASTEXITCODE
@@ -42,6 +42,15 @@ tar.exe -a -c -f $upd 'Kothok'
 $code = $LASTEXITCODE
 Pop-Location
 if ($code -ne 0) { throw "update zip failed ($code)" }
+# Installer (v2.9): per-user Kothok-Setup.exe, built with Inno Setup if it is installed
+$iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+          "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+$version = (Select-String -Path app.py -Pattern '^VERSION = "(.+)"').Matches[0].Groups[1].Value
+if ($iscc) {
+  & $iscc /Q "/DMyVersion=$version" installer.iss
+  if ($LASTEXITCODE -ne 0) { throw "installer build failed ($LASTEXITCODE)" }
+  Write-Host "Installer: $(Join-Path $PSScriptRoot 'dist\Kothok-Setup.exe')"
+} else { Write-Warning 'Inno Setup not found - installer skipped (winget install JRSoftware.InnoSetup)' }
 Write-Host "Done: $dist\Kothok.exe"
 Write-Host "Updater asset: $upd"
 Write-Host "Share: $zip  (unzip anywhere, run Kothok.exe - no install, no internet)"

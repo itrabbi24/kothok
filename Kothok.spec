@@ -3,15 +3,16 @@
 # (old spec kept in legacy/BanglaVoiceToText_v1.spec)
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
-datas = collect_data_files("customtkinter") + [("app.ico", ".")]
+datas = collect_data_files("customtkinter") + [("app.ico", "."), ("dict", "dict")]
 binaries = collect_dynamic_libs("sherpa_onnx") + collect_dynamic_libs("sounddevice") + collect_dynamic_libs("_sounddevice_data")
 
 a = Analysis(
     ["app.py"],
     pathex=[],
+    hookspath=["tools/pyi-hooks"],  # hook-avro.py: avoid the Apache Avro contrib hook
     binaries=binaries,
     datas=datas,
-    hiddenimports=["pystray._win32", "PIL._tkinter_finder", "sherpa_onnx", "customtkinter"],
+    hiddenimports=["pystray._win32", "PIL._tkinter_finder", "sherpa_onnx", "customtkinter", "avro"],
     excludes=["matplotlib", "scipy", "pandas", "IPython", "pytest", "numpy.f2py", "pypinyin", "sentencepiece"],
     noarchive=False,
     optimize=1,

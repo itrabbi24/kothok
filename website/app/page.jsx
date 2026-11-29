@@ -3,13 +3,15 @@ import ReleaseInfo from "./release-info";
 import ThemeSwitch from "./theme-switch";
 
 const REPO = "https://github.com/itrabbi24/kothok";
-const DOWNLOAD = `${REPO}/releases/latest/download/Kothok-portable.zip`;
+const DOWNLOAD = `${REPO}/releases/latest/download/Kothok-Setup.exe`; // installer (v2.9+)
+const PORTABLE = `${REPO}/releases/latest/download/Kothok-portable.zip`;
 
 const features = [
   { icon: "🔒", title: "১০০% অফলাইন", text: "ইন্টারনেট, ক্লাউড বা API কিছুই লাগে না। আপনার ভয়েস কখনো পিসির বাইরে যায় না।" },
   { icon: "🇧🇩", title: "বাংলা + English একসাথে", text: "\"আমি আজকে I want to make a coffee\" — যেভাবে কথা বলেন, সেভাবেই লেখা।" },
   { icon: "⌨️", title: "যেকোনো অ্যাপে", text: "Word, Chrome, Facebook, WhatsApp, VS Code — কার্সর যেখানে, লেখা সেখানে।" },
-  { icon: "📦", title: "ইনস্টল লাগে না", text: "Portable — zip খুলে চালান। পেনড্রাইভে করে অন্য পিসিতেও নিয়ে যেতে পারবেন।" },
+  { icon: "⌨️", title: "Avro-র মতো বাংলা টাইপিং", text: "F12 চাপুন, ইংরেজি অক্ষরে লিখুন: ami → আমি, somossa → সমস্যা। ডিকশনারি থেকে শব্দ সাজেশন, ↑ ↓ দিয়ে বাছাই — ভয়েস আর টাইপিং এক অ্যাপেই।" },
+  { icon: "📦", title: "ইনস্টলার বা portable", text: "Kothok-Setup.exe দিয়ে সাধারণ অ্যাপের মতো ইনস্টল করুন (admin লাগে না), অথবা portable zip খুলে সরাসরি চালান।" },
   { icon: "🎚️", title: "লাইভ popup, যেখানে চান", text: "কথা বলার সময় সাউন্ড বার নড়ে। popup-টা নিচে মাঝখানে, ঘড়ির উপরে, বাম কোণে বা উপরে — যেখানে খুশি রাখুন।" },
   { icon: "📝", title: "নিজের শব্দ তালিকা", text: "নাম বা যে শব্দ বারবার ভুল আসে, \"Word fixes\"-এ একবার লিখে দিন (ভুল = সঠিক) — এরপর থেকে নিজে থেকেই ঠিক হয়ে যাবে।" },
   { icon: "❗", title: "মুখে বলে যতিচিহ্ন", text: "\"দাঁড়ি\", \"কমা\", \"প্রশ্নবোধক\", \"নতুন লাইন\" বলুন — চিহ্ন নিজে বসে যাবে। English-এ \"comma\", \"full stop\"-ও চলে।" },
@@ -21,9 +23,9 @@ const features = [
 ];
 
 const steps = [
-  { n: "১", title: "ডাউনলোড করে unzip করুন", text: "যেকোনো ফোল্ডারে, যেমন D:\\Kothok" },
+  { n: "১", title: "ডাউনলোড করে ইনস্টল করুন", text: "Kothok-Setup.exe চালান — Next চাপলেই হবে, admin লাগে না" },
   { n: "২", title: "Kothok.exe চালান", text: "অ্যাপটা ঘড়ির পাশে system tray-তে বসে থাকবে" },
-  { n: "৩", title: "Alt+R চেপে ধরে কথা বলুন", text: "ছেড়ে দিলেই লেখা বসে যাবে" },
+  { n: "৩", title: "Alt+R চেপে ধরে কথা বলুন", text: "ছেড়ে দিলেই লেখা বসে যাবে। টাইপ করতে চাইলে F12 — Avro-র মতো বাংলা" },
 ];
 
 const faqs = [
@@ -70,7 +72,10 @@ export default function Home() {
               </p>
               <div className="cta">
                 <a className="btn primary" href={DOWNLOAD}>
-                  ⬇ ফ্রি ডাউনলোড
+                  ⬇ ফ্রি ডাউনলোড (Installer)
+                </a>
+                <a className="btn ghost" href={PORTABLE}>
+                  Portable zip
                 </a>
                 <a className="btn ghost" href={REPO}>
                   সোর্স কোড দেখুন
@@ -117,8 +122,8 @@ export default function Home() {
               </p>
             </div>
             <figure className="shot">
-              <img className="only-light" src="/screenshot-light.png" alt="Kothok-এর সেটিংস উইন্ডো" width="860" height="700" />
-              <img className="only-dark" src="/screenshot-dark.png" alt="Kothok-এর সেটিংস উইন্ডো (ডার্ক থিম)" width="860" height="700" />
+              <img className="only-light" src="/screenshot-light.png" alt="Kothok-এর সেটিংস উইন্ডো" width="900" height="900" />
+              <img className="only-dark" src="/screenshot-dark.png" alt="Kothok-এর সেটিংস উইন্ডো (ডার্ক থিম)" width="900" height="900" />
               <figcaption>কথক-এর সেটিংস উইন্ডো</figcaption>
             </figure>
           </div>
@@ -173,7 +178,10 @@ export default function Home() {
             <a className="btn primary" href={DOWNLOAD}>
               ⬇ Kothok ডাউনলোড করুন
             </a>
-            <p className="muted small">Kothok-portable.zip · ভয়েস মডেলসহ · প্রায় ৩৫০ MB</p>
+            <p className="muted small">
+              Kothok-Setup.exe · ভয়েস মডেল ও বাংলা ডিকশনারিসহ · প্রায় ১৯০ MB · অথবা{" "}
+              <a href={PORTABLE}>portable zip</a>
+            </p>
           </div>
         </section>
       </main>

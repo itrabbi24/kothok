@@ -32,6 +32,10 @@ jobs:
         shell: pwsh
         run: .\download-model.ps1
 
+      - name: Install Inno Setup (installer)
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
       - name: Build portable app
         shell: pwsh
         run: .\build-portable.ps1
@@ -43,6 +47,7 @@ jobs:
           name: Kothok ${{ github.ref_name }}
           generate_release_notes: true
           files: |
+            dist/Kothok-Setup.exe
             dist/Kothok-portable.zip
             dist/Kothok-update.zip
 
