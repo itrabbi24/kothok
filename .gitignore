@@ -29,3 +29,4 @@ website/node_modules/
 website/.next/
 website/out/
 website/.vercel/
+history.json

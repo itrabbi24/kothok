@@ -30,7 +30,7 @@ import numpy as np
 APP_NAME = "Kothok"          # কথক - "the one who speaks"
 APP_BN = "কথক"
 APP_ID = "Kothok"
-VERSION = "2.7.2"
+VERSION = "2.8.0"
 WEBSITE = "https://rotexit.com"
 UPDATE_REPO = "itrabbi24/kothok"   # GitHub releases are checked for new versions
 UPDATE_ASSET = "Kothok-update.zip"  # app-only zip (no models) attached to every release
@@ -69,6 +69,7 @@ def _data_dir() -> Path:
 DATA = _data_dir()
 CONFIG_FILE = DATA / "config.json"
 LOG_FILE = DATA / "app.log"
+HISTORY_FILE = DATA / "history.json"   # saved dictations (v2.8), newest last
 
 logging.basicConfig(filename=str(LOG_FILE), level=logging.INFO, encoding="utf-8",
                     format="%(asctime)s %(levelname)s %(threadName)s: %(message)s")
@@ -228,6 +229,7 @@ class KeyboardHook:
         self.active = False               # hotkey main key currently down (swallowed)
         self.last_down = 0.0              # time of the last key-down of the hotkey (incl. repeats)
         self.capture = False
+        self.esc_cancels = False          # True while dictating: Esc cancels (and is swallowed) - v2.8
         self.thread_id = None
         self._proc = HOOKPROC(self._hook)  # keep reference alive
         self._thread = threading.Thread(target=self._run, name="KeyboardHook", daemon=True)
@@ -303,6 +305,10 @@ class KeyboardHook:
                 return True
             self.capture = False
             self.on_event(("captured", format_hotkey(frozenset(self.held), vk)))
+            return True
+        if vk == 0x1B and down and self.esc_cancels:
+            self.esc_cancels = False
+            self.on_event("cancel")
             return True
         if vk != self.vk:
             return False
@@ -388,7 +394,10 @@ def type_unicode(text: str):
     raw = text.encode("utf-16-le")
     for i in range(0, len(raw), 2):
         unit = struct.unpack("<H", raw[i:i + 2])[0]
-        events += [(0, unit, KEYEVENTF_UNICODE), (0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)]
+        if unit == 0x0A:  # "new line" voice command -> real Enter key (unicode LF is ignored by many apps)
+            events += [(0x0D, 0, 0), (0x0D, 0, KEYEVENTF_KEYUP)]
+            continue
+        events +=[(0, unit, KEYEVENTF_UNICODE), (0, unit, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)]
     # one character (down+up) at a time: some apps drop bursts of injected unicode input
     for i in range(0, len(events), 2):
         send_keys(events[i:i + 2])
@@ -430,6 +439,10 @@ DEFAULTS = {
     "restore_clipboard": True,
     "trailing_space": True,
     "word_fixes": "",            # one "wrong = right" per line, applied to every dictation
+    "voice_commands": True,      # say "দাঁড়ি" / "comma" / "নতুন লাইন" -> punctuation (v2.8)
+    "digits": "keep",            # keep | bangla (০-৯) | english (0-9)
+    "keep_history": True,        # save dictations to history.json (searchable History window)
+    "stats": {"total_words": 0, "day": "", "today_words": 0},
     "sounds": True,
     "autostart": False,
     "auto_update": True,         # silently download + install new GitHub releases
@@ -485,7 +498,7 @@ def _ver(text: str):
 class Updater:
     """Checks GitHub releases in the background. A newer release's app-only zip is downloaded and
     unpacked into a staging folder; the app swaps the files in (and restarts) once the user is idle.
-    Models and config.json are never touched."""
+    Models, config.json and history.json are never touched."""
 
     CHECK_EVERY = 6 * 3600
 
@@ -559,7 +572,7 @@ class Updater:
             "@echo off",
             ":wait",
             f'tasklist /FI "PID eq {os.getpid()}" | find "{os.getpid()}" >nul && (timeout /t 1 /nobreak >nul & goto wait)',
-            f'robocopy "{src}" "{ROOT}" /E /XD models /XF config.json app.log /R:10 /W:1 /NFL /NDL /NJH /NJS >nul',
+            f'robocopy "{src}" "{ROOT}" /E /XD models /XF config.json app.log history.json /R:10 /W:1 /NFL /NDL /NJH /NJS >nul',
             f'rmdir /s /q "{self.staging}"',
             f'start "" "{ROOT / "Kothok.exe"}" --tray',
             'del "%~f0"',
@@ -811,6 +824,44 @@ def apply_word_fixes(text: str, rules: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+# Spoken punctuation (v2.8). Longest phrases first so "প্রশ্নবোধক চিহ্ন" wins over "প্রশ্নবোধক".
+VOICE_COMMANDS = [
+    ("নতুন অনুচ্ছেদ", "\n\n"), ("new paragraph", "\n\n"),
+    ("নতুন লাইন", "\n"), ("new line", "\n"), ("next line", "\n"),
+    ("প্রশ্নবোধক চিহ্ন", "?"), ("প্রশ্নবোধক", "?"), ("question mark", "?"),
+    ("বিস্ময়সূচক চিহ্ন", "!"), ("বিস্ময়সূচক", "!"), ("exclamation mark", "!"),
+    ("দাঁড়ি", "।"), ("দারি", "।"), ("দাড়ি", "।"), ("full stop", "."), ("period", "."),
+    ("কমা", ","), ("comma", ","), ("কোলন", ":"), ("colon", ":"),
+    ("সেমিকোলন", ";"), ("semicolon", ";"), ("হাইফেন", "-"), ("hyphen", "-"),
+]
+BN_DIGITS = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
+EN_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+
+
+def apply_voice_commands(text: str) -> str:
+    for phrase, mark in VOICE_COMMANDS:
+        text = re.sub(r"[ \t]*(?<!\w)" + re.escape(phrase) + r"(?!\w)[ \t]*",
+                      lambda m: mark if mark.startswith("\n") else mark + " ", text, flags=re.I)
+    text = re.sub(r"[ \t]+([।.,?!:;])", r"\1", text)      # no space before a mark
+    text = re.sub(r"[ \t]*\n[ \t]*", "\n", text)
+    return re.sub(r"[ \t]{2,}", " ", text).strip(" \t")
+
+
+def post_process(text: str, cfg) -> str:
+    """Everything applied to a finished dictation: word fixes -> voice commands -> digits."""
+    try:
+        text = apply_word_fixes(text, cfg.get("word_fixes", ""))
+    except re.error:
+        log.exception("word fixes")
+    if cfg.get("voice_commands", True):
+        text = apply_voice_commands(text)
+    if cfg.get("digits") == "bangla":
+        text = text.translate(BN_DIGITS)
+    elif cfg.get("digits") == "english":
+        text = text.translate(EN_DIGITS)
+    return text
+
+
 def clean_text(text: str) -> str:
     text = re.sub(r"\s+", " ", text or "").strip()
     if HALLUCINATIONS.fullmatch(text):
@@ -1040,6 +1091,7 @@ class App:
         self.tray = None
         self.history = []
         self.paused = False
+        self.cancelled = False
         self.last_used = time.time()
         self.updater = Updater(self)
 
@@ -1126,6 +1178,8 @@ class App:
                     self.start_recording()
             elif payload == "release" and self.cfg["mode"] == "hold":
                 self.stop_recording()
+            elif payload == "cancel":
+                self.cancel_recording()
         elif kind == "engine":
             name, eng, err = payload
             self.loading = False
@@ -1209,6 +1263,8 @@ class App:
             if self.cfg["sounds"]: play("error")
             return
         self.recording = True
+        self.cancelled = False
+        self.hook.esc_cancels = True
         self.started_at = time.time()
         if self.cfg["sounds"]: play("start")
         self.overlay.show("শুনছি…")
@@ -1221,7 +1277,17 @@ class App:
         q.put((sr, x))
         self.overlay.level = float(np.sqrt(np.mean(x * x)))  # drives the live sound bars
 
+    def cancel_recording(self):
+        """Esc while dictating: throw the audio away, insert nothing."""
+        if not self.recording:
+            return
+        self.cancelled = True
+        self.stop_recording()
+        self.overlay.show("বাতিল", "#6b7280")
+        self.root.after(700, self.overlay.hide)
+
     def stop_recording(self):
+        self.hook.esc_cancels = False
         if not self.recording:
             return
         self.recording = False
@@ -1260,13 +1326,13 @@ class App:
                         self.ui.put(("partial", p))
                     last_partial = time.time()
             text = clean_text(session.finish())
-            try:
-                text = apply_word_fixes(text, cfg.get("word_fixes", ""))
-            except re.error:
-                log.exception("word fixes")
+            if self.cancelled:  # Esc pressed while speaking (v2.8)
+                self.ui.put(("result", ("", None))); return
+            text = post_process(text, cfg)  # word fixes + voice commands + digits (was word fixes only)
             log.info("transcribed %d chars", len(text))
             if text:
-                insert_text(text + (" " if cfg["trailing_space"] else ""), target, cfg["output"],
+                ends_line = text.endswith("\n")
+                insert_text(text + (" " if cfg["trailing_space"] and not ends_line else ""), target, cfg["output"],
                             cfg["restore_clipboard"])
             self.ui.put(("result", (text, None)))
         except Exception as exc:
@@ -1409,7 +1475,7 @@ class App:
         import customtkinter as ctk
         r = self.root
         r.title(f"{APP_NAME}")
-        r.geometry("860x660"); r.minsize(820, 620)  # was 700x930 (single column)
+        r.geometry("860x700"); r.minsize(820, 660)  # was 860x660 before v2.8 (more settings), 700x930 single column
         # customtkinter replaces the window icon ~200ms after start, so set ours after that
         # (frozen builds keep bundled data in sys._MEIPASS = the _internal folder)
         ico = Path(getattr(sys, "_MEIPASS", ROOT)) / "app.ico"
@@ -1425,6 +1491,7 @@ class App:
         r.configure(fg_color=C_BG)
         F = lambda size, weight="normal": ctk.CTkFont(family="Segoe UI", size=size, weight=weight)
         BN = lambda size, weight="normal": ctk.CTkFont(family="Nirmala UI", size=size, weight=weight)
+        self.F, self.BN = F, BN  # used by the Word fixes / History dialogs
 
         # Compact two-column layout (v2.6). The previous single-column layout (one card per row,
         # 700x930) is kept below in _build_window_v1_reference for reference.
@@ -1518,19 +1585,27 @@ class App:
         label(c, 3, "Popup")
         self.pos_var = tk.StringVar(value=POSITIONS[self.cfg.get("popup_position", "bottom-center")])
         segmented(c, 3, list(POSITIONS.values()), self.pos_var,
-                  lambda v: self.set_position({b: a for a, b in POSITIONS.items()}[v]), last=True)
+                  lambda v: self.set_position({b: a for a, b in POSITIONS.items()}[v]))
+        label(c, 4, "Digits")
+        self.digits_map = {"As spoken": "keep", "বাংলা ০-৯": "bangla", "English 0-9": "english"}
+        self.digits_var = tk.StringVar(value={v: k for k, v in self.digits_map.items()}[self.cfg.get("digits", "keep")])
+        segmented(c, 4, list(self.digits_map), self.digits_var, save, last=True)
         sw = ctk.CTkFrame(c, fg_color="transparent")
-        sw.grid(row=1, column=3, rowspan=3, sticky="ne", padx=(10, 16), pady=(4, 12))
+        sw.grid(row=1, column=3, rowspan=4, sticky="ne", padx=(10, 16), pady=(4, 12))
         self.restore_var = tk.BooleanVar(value=self.cfg["restore_clipboard"])
         self.space_var = tk.BooleanVar(value=self.cfg["trailing_space"])
         self.sounds_var = tk.BooleanVar(value=self.cfg["sounds"])
         self.autostart_var = tk.BooleanVar(value=self.cfg["autostart"])
+        self.voicecmd_var = tk.BooleanVar(value=self.cfg.get("voice_commands", True))
+        self.keephist_var = tk.BooleanVar(value=self.cfg.get("keep_history", True))
         for i, (text, var) in enumerate((("Restore clipboard after paste", self.restore_var),
                                          ("Add a space after text", self.space_var),
                                          ("Sound feedback", self.sounds_var),
-                                         ("Start with Windows", self.autostart_var))):
+                                         ("Start with Windows", self.autostart_var),
+                                         ("Voice punctuation (দাঁড়ি, কমা…)", self.voicecmd_var),
+                                         ("Save dictation history", self.keephist_var))):
             ctk.CTkSwitch(sw, text=text, variable=var, font=F(12), progress_color=C_ACCENT, text_color=C_TEXT,
-                          command=save).grid(row=i, column=0, sticky="w", pady=4)
+                          command=save).grid(row=i, column=0, sticky="w", pady=3)
 
         # ---- recent dictations (full width, compact)
         c = card(3, 0, "Recent dictations", span=2)
@@ -1540,6 +1615,8 @@ class App:
         bf.grid(row=0, column=2, sticky="e", padx=16, pady=(10, 4))
         ctk.CTkButton(bf, text="Word fixes", width=100, height=28, command=self.edit_word_fixes, fg_color=C_ACCENT,
                       hover_color=C_ACCENT_H, font=F(12, "bold")).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(bf, text="History", width=80, height=28, command=self.open_history, fg_color=C_KEY,
+                      text_color=C_TEXT, hover_color=C_BORDER, font=F(12)).pack(side="left", padx=(0, 8))
         ctk.CTkButton(bf, text="Copy last", width=90, height=28, command=self.copy_last, fg_color=C_KEY,
                       text_color=C_TEXT, hover_color=C_BORDER, font=F(12)).pack(side="left")
         ctk.CTkButton(bf, text="Clear", width=70, height=28, command=lambda: self.text.delete("1.0", "end"),
@@ -1553,6 +1630,11 @@ class App:
         foot.grid(row=4, column=0, columnspan=2, sticky="ew", padx=20, pady=(2, 14))
         self.status_var = tk.StringVar(value="Starting…")
         ctk.CTkLabel(foot, textvariable=self.status_var, font=F(11), text_color=C_MUTED).pack(side="left")
+        self.stats_var = tk.StringVar(value=self.stats_text())
+        ctk.CTkLabel(foot, textvariable=self.stats_var, font=BN(11), text_color=C_MUTED).pack(side="left", padx=(14, 0))
+        for item in self.load_history()[-5:]:  # show the last few saved dictations
+            self.history.append(item["text"]); self.text.insert("end", item["text"] + "\n")
+        self.text.see("end")
         link = ctk.CTkLabel(foot, text=f"v{VERSION}  •  Developed by rotexit.com", font=F(11, "bold"),
                             text_color=C_ACCENT, cursor="hand2")
         ctk.CTkButton(foot, text="Minimise to tray", width=140, height=30, command=self.hide_window,
@@ -1737,7 +1819,9 @@ class App:
         self.cfg.update(engine=engine, language=language, device="" if mic == "System default" else mic,
                         mode=self.mode_map[self.mode_var.get()], output=self.output_map[self.output_var.get()],
                         restore_clipboard=self.restore_var.get(), trailing_space=self.space_var.get(),
-                        sounds=self.sounds_var.get(), autostart=self.autostart_var.get())
+                        sounds=self.sounds_var.get(), autostart=self.autostart_var.get(),
+                        voice_commands=self.voicecmd_var.get(), keep_history=self.keephist_var.get(),
+                        digits=self.digits_map[self.digits_var.get()])
         self.persist()
         if reload_needed or not self.engine:
             self.load_engine_async()
@@ -1746,6 +1830,8 @@ class App:
 
     def edit_word_fixes(self):
         """Small editor for the user's own corrections (names, brands, words the model keeps mishearing)."""
+        import customtkinter as ctk  # (missing before v2.8 - the dialog failed with NameError)
+        F, BN = self.F, self.BN
         w = ctk.CTkToplevel(self.root)
         w.title("Word fixes"); w.geometry("460x420"); w.transient(self.root); w.grab_set()
         ctk.CTkLabel(w, text="ভুল শব্দ = সঠিক শব্দ   (প্রতি লাইনে একটা)", font=BN(14, "bold"),
@@ -1776,6 +1862,78 @@ class App:
         self.history.append(text)
         self.text.insert("end", text + "\n")
         self.text.see("end")
+        words = len(text.split())
+        st = self.cfg.setdefault("stats", {"total_words": 0, "day": "", "today_words": 0})
+        today = time.strftime("%Y-%m-%d")
+        if st.get("day") != today:
+            st["day"], st["today_words"] = today, 0
+        st["today_words"] = st.get("today_words", 0) + words
+        st["total_words"] = st.get("total_words", 0) + words
+        self.persist()
+        if hasattr(self, "stats_var"):
+            self.stats_var.set(self.stats_text())
+        if self.cfg.get("keep_history", True):
+            items = self.load_history()
+            items.append({"time": time.strftime("%Y-%m-%d %H:%M"), "text": text})
+            try:
+                HISTORY_FILE.write_text(json.dumps(items[-500:], ensure_ascii=False, indent=0), encoding="utf-8")
+            except OSError:
+                log.exception("save history")
+
+    def stats_text(self):
+        st = self.cfg.get("stats") or {}
+        today = st.get("today_words", 0) if st.get("day") == time.strftime("%Y-%m-%d") else 0
+        return f"আজ {today} শব্দ  •  মোট {st.get('total_words', 0)} শব্দ"
+
+    @staticmethod
+    def load_history():
+        try:
+            items = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+            return [i for i in items if isinstance(i, dict) and "text" in i]
+        except FileNotFoundError:
+            return []
+        except Exception:
+            log.exception("bad history file")
+            return []
+
+    def open_history(self):
+        """Searchable list of saved dictations (history.json). Click an entry to copy it."""
+        import customtkinter as ctk
+        F, BN = self.F, self.BN
+        w = ctk.CTkToplevel(self.root)
+        w.title("Dictation history"); w.geometry("620x520"); w.transient(self.root)
+        top = ctk.CTkFrame(w, fg_color="transparent"); top.pack(fill="x", padx=16, pady=(14, 6))
+        q = ctk.CTkEntry(top, placeholder_text="Search / খুঁজুন…", font=BN(13), height=34)  # (no textvariable:
+        q.pack(side="left", fill="x", expand=True)                                         #  it hides the placeholder)
+        info = ctk.CTkLabel(w, text="", font=F(11), text_color=C_MUTED); info.pack(anchor="w", padx=16)
+        lst = ctk.CTkScrollableFrame(w, fg_color=C_KEY, corner_radius=10)
+        lst.pack(fill="both", expand=True, padx=16, pady=(4, 10))
+
+        def copy(t):
+            clipboard_set(t); info.configure(text="Copied ✓  " + t[:60])
+
+        def render(*_):
+            for child in lst.winfo_children():
+                child.destroy()
+            needle = q.get().strip().lower()
+            items = [i for i in reversed(self.load_history()) if needle in i["text"].lower()][:200]
+            info.configure(text=f"{len(items)} item(s) — click one to copy" if items else "Nothing saved yet")
+            for it in items:
+                ctk.CTkButton(lst, text=f"{it.get('time', '')}   {it['text'][:90]}", anchor="w", font=BN(13),
+                              fg_color=C_CARD, hover_color=C_BORDER, text_color=C_TEXT, height=34,
+                              command=lambda t=it["text"]: copy(t)).pack(fill="x", pady=2, padx=2)
+        q.bind("<KeyRelease>", render)
+
+        def clear_all():
+            if messagebox.askyesno(APP_NAME, "Delete all saved dictations?", parent=w):
+                try:
+                    HISTORY_FILE.unlink()
+                except FileNotFoundError:
+                    pass
+                render()
+        ctk.CTkButton(top, text="Delete all", width=90, height=34, command=clear_all, fg_color=C_KEY,
+                      text_color=C_TEXT, hover_color=C_BORDER, font=F(12)).pack(side="left", padx=(8, 0))
+        render()
 
     def copy_last(self):
         if self.history:

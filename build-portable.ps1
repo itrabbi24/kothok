@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 if (-not (Test-Path $python)) { throw 'Run .\setup.ps1 first.' }
-& $python -m pip install -q pyinstaller
+& $python -m pip install -q --disable-pip-version-check pyinstaller
 & $python tools\make_assets.py
 & $python tools\make_splash.py   # startup banner shows the version number
 Copy-Item assets\kothok.ico app.ico -Force
@@ -24,7 +24,7 @@ $zip = Join-Path $PSScriptRoot 'dist\Kothok-portable.zip'
 if (Test-Path $zip) { Remove-Item $zip -Force }
 # Compress-Archive failed on locked files (AV scanning) - tar.exe ships with Windows 10+
 # Compress-Archive -Path $dist -DestinationPath $zip -CompressionLevel Optimal
-foreach ($f in 'app.log', 'config.json') { $p = Join-Path $dist $f; if (Test-Path $p) { Remove-Item $p -Force } }
+foreach ($f in 'app.log', 'config.json', 'history.json') { $p = Join-Path $dist $f; if (Test-Path $p) { Remove-Item $p -Force } }
 Push-Location (Join-Path $PSScriptRoot 'dist')
 tar.exe -a -c -f 'Kothok-portable.zip' 'Kothok'
 $code = $LASTEXITCODE

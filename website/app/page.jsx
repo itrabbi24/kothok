@@ -12,6 +12,8 @@ const features = [
   { icon: "📦", title: "ইনস্টল লাগে না", text: "Portable — zip খুলে চালান। পেনড্রাইভে করে অন্য পিসিতেও নিয়ে যেতে পারবেন।" },
   { icon: "🎚️", title: "লাইভ popup, যেখানে চান", text: "কথা বলার সময় সাউন্ড বার নড়ে। popup-টা নিচে মাঝখানে, ঘড়ির উপরে, বাম কোণে বা উপরে — যেখানে খুশি রাখুন।" },
   { icon: "📝", title: "নিজের শব্দ তালিকা", text: "নাম বা যে শব্দ বারবার ভুল আসে, \"Word fixes\"-এ একবার লিখে দিন (ভুল = সঠিক) — এরপর থেকে নিজে থেকেই ঠিক হয়ে যাবে।" },
+  { icon: "❗", title: "মুখে বলে যতিচিহ্ন", text: "\"দাঁড়ি\", \"কমা\", \"প্রশ্নবোধক\", \"নতুন লাইন\" বলুন — চিহ্ন নিজে বসে যাবে। English-এ \"comma\", \"full stop\"-ও চলে।" },
+  { icon: "🕘", title: "History ও শব্দের হিসাব", text: "সব লেখা সেভ থাকে, খুঁজে এক ক্লিকে কপি করুন। আজ আর মোট কত শব্দ বললেন তাও দেখা যায়। Esc চাপলে বাতিল।" },
   { icon: "⚡", title: "সবসময় রেডি", text: "পিসি চালু, sleep থেকে ফেরা বা লক খোলার পরেও শর্টকাট সাথে সাথে কাজ করে; মাইক বদলালেও নিজে খুঁজে নেয়।" },
   { icon: "🌗", title: "লাইট / ডার্ক থিম", text: "লাইট, ডার্ক, অথবা Windows-এর থিমের সাথে মিলিয়ে — যেটা চোখে আরাম।" },
   { icon: "🔄", title: "নিজে থেকে আপডেট", text: "নতুন ভার্সন এলে ব্যাকগ্রাউন্ডে চুপচাপ আপডেট হয়ে যায়, আপনার সেটিংস ঠিক থাকে।" },
@@ -115,8 +117,8 @@ export default function Home() {
               </p>
             </div>
             <figure className="shot">
-              <img className="only-light" src="/screenshot-light.png" alt="Kothok-এর সেটিংস উইন্ডো" width="860" height="660" />
-              <img className="only-dark" src="/screenshot-dark.png" alt="Kothok-এর সেটিংস উইন্ডো (ডার্ক থিম)" width="860" height="660" />
+              <img className="only-light" src="/screenshot-light.png" alt="Kothok-এর সেটিংস উইন্ডো" width="860" height="700" />
+              <img className="only-dark" src="/screenshot-dark.png" alt="Kothok-এর সেটিংস উইন্ডো (ডার্ক থিম)" width="860" height="700" />
               <figcaption>কথক-এর সেটিংস উইন্ডো</figcaption>
             </figure>
           </div>
