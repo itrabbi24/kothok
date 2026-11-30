@@ -30,7 +30,7 @@ import numpy as np
 APP_NAME = "Kothok"          # কথক - "the one who speaks"
 APP_BN = "কথক"
 APP_ID = "Kothok"
-VERSION = "2.9.0"
+VERSION = "2.10.0"
 WEBSITE = "https://rotexit.com"
 UPDATE_REPO = "itrabbi24/kothok"   # GitHub releases are checked for new versions
 UPDATE_ASSET = "Kothok-update.zip"  # app-only zip (no models) attached to every release
@@ -234,6 +234,7 @@ class KeyboardHook:
         self.capture = False
         self.esc_cancels = False          # True while dictating: Esc cancels (and is swallowed) - v2.8
         self.typer = None                 # PhoneticTyper (v2.9), gets every other key while enabled
+        self.expander = None              # TextExpander (v2.10), watches keys while Bangla typing is off
         self.typer_mods, self.typer_vk, self.typer_down = frozenset(), 0, False
         self._kb = None
         self._mproc = HOOKPROC(self._mouse)
@@ -269,6 +270,8 @@ class KeyboardHook:
         try:
             if code == 0 and wparam in (0x201, 0x204, 0x207) and self.typer:  # L/R/M button down
                 self.typer.reset()
+            if code == 0 and wparam in (0x201, 0x204, 0x207) and self.expander:
+                self.expander.reset()
         except Exception:
             log.exception("mouse hook")
         return user32.CallNextHookEx(None, code, wparam, lparam)
@@ -349,9 +352,8 @@ class KeyboardHook:
                 return True
             log.debug("typing key seen but modifiers differ: %s", sorted(n for v, n in MOD_VK.items() if user32.GetAsyncKeyState(v) & 0x8000))
         if vk != self.vk:
-            if self.typer and self.typer.enabled:
-                return self.typer.key(vk, down, up, self._kb)
-            return False
+            # (was: typer only, else return False) - the text expander gets keys while Bangla typing is off
+            return self._to_typer(vk, down, up)
         if down:
             now = time.monotonic()
             if self.active:
@@ -385,6 +387,8 @@ class KeyboardHook:
     def _to_typer(self, vk, down, up):
         if self.typer and self.typer.enabled:
             return self.typer.key(vk, down, up, self._kb)
+        if self.expander:
+            return self.expander.key(vk, down, up, self._kb)
         return False
 
 
@@ -558,6 +562,7 @@ class PhoneticTyper:
         self.on_candidates = None # callback(list | None, selected index) -> popup (called from the worker)
         self.cands, self.sel, self.sel_moved = [], 0, False
         self.dict = None
+        self.snippets = {}        # text shortcuts (v2.10), checked when a word ends with Space/Enter/Tab
         try:
             self.learned = json.loads(LEARNED_FILE.read_text(encoding="utf-8"))
         except Exception:
@@ -607,6 +612,8 @@ class PhoneticTyper:
                 self.put("sel", -1 if vk == 0x26 else 1)  # Up / Down: pick another suggestion
                 self.swallowed.add(vk)
                 return True
+            if vk in TextExpander.TERMINATORS and self.buf_len and self.snippets and not ctrl_alt_win:
+                self.put("snip")  # ";addr" + Space -> saved text (worker knows the word)
             self.reset()  # space, enter, arrows, shortcuts... end the word
         if self.pending:
             # our output is still being sent: re-send this key after it, so the order stays right
@@ -641,6 +648,10 @@ class PhoneticTyper:
                         self._popup(self.cands)
                 elif op[0] == "key":
                     send_keys([(op[1], op[2], op[3])])
+                elif op[0] == "snip" and self.buf in self.snippets:
+                    send_keys([(VK_BACK, 0, 0), (VK_BACK, 0, KEYEVENTF_KEYUP)] * len(self.shown))
+                    type_unicode(self.snippets[self.buf])
+                    self.shown, self.cands, self.sel_moved = "", [], False
             except Exception:
                 log.exception("phonetic")
             finally:
@@ -713,6 +724,72 @@ class PhoneticTyper:
         self.shown = new
 
 
+class TextExpander:
+    """Text shortcuts while typing (v2.10): type a trigger such as ";addr" and press Space / Enter / Tab
+    -> the trigger is erased and the saved text is put in its place. Only watches keys, never swallows
+    them, except the one Space/Enter/Tab that completes a trigger (re-sent after the text).
+    In Bangla typing mode PhoneticTyper does the same with its own word buffer."""
+    TERMINATORS = (0x20, 0x0D, 0x09)
+
+    def __init__(self):
+        self.snippets = {}
+        self.buf, self.hwnd, self.busy = "", None, False
+        self.swallowed = set()
+
+    def reset(self):
+        self.buf = ""
+
+    def key(self, vk, down, up, kb) -> bool:
+        if up and vk in self.swallowed:
+            self.swallowed.discard(vk)
+            return True
+        if not self.snippets or not down or vk in MOD_VK:
+            return False
+        if any(user32.GetAsyncKeyState(v) & 0x8000 for v in (0x11, 0x12, 0x5B, 0x5C)):
+            self.buf = ""
+            return False
+        fg = user32.GetForegroundWindow()
+        if fg != self.hwnd:
+            self.hwnd, self.buf = fg, ""
+        if vk in self.TERMINATORS:
+            text, n, self.buf = self.snippets.get(self.buf), len(self.buf), ""
+            if text is None or self.busy:
+                return False
+            self.busy = True
+            self.swallowed.add(vk)
+            threading.Thread(target=self._expand, args=(n, text, vk), daemon=True).start()
+            return True
+        shift = bool(user32.GetAsyncKeyState(0x10) & 0x8000)
+        ch = None
+        if 0x41 <= vk <= 0x5A:
+            ch = chr(vk) if shift else chr(vk).lower()
+        elif 0x30 <= vk <= 0x39 and not shift:
+            ch = chr(vk)
+        elif vk in PUNCT_KEYS:
+            ch = PUNCT_KEYS[vk][shift]
+        if vk == VK_BACK:
+            self.buf = self.buf[:-1]
+        elif ch:
+            self.buf = (self.buf + ch)[-40:]
+        else:
+            self.buf = ""
+        return False
+
+    def _expand(self, n, text, vk):
+        try:
+            time.sleep(0.02)
+            send_keys([(VK_BACK, 0, 0), (VK_BACK, 0, KEYEVENTF_KEYUP)] * n)
+            if len(text) > 60 or "\n" in text:
+                insert_text(text, None, "paste", True)
+            else:
+                type_unicode(text)
+            send_keys([(vk, 0, 0), (vk, 0, KEYEVENTF_KEYUP)])
+        except Exception:
+            log.exception("text shortcut")
+        finally:
+            self.busy = False
+
+
 # --------------------------------------------------------------------------- config
 DEFAULTS = {
     "hotkey": "ALT+R",
@@ -725,6 +802,8 @@ DEFAULTS = {
     "restore_clipboard": True,
     "trailing_space": True,
     "word_fixes": "",            # one "wrong = right" per line, applied to every dictation
+    "hotwords": "",              # v2.10: names / terms, one per line - boosted while decoding + close matches fixed
+    "snippets": "",              # v2.10: text shortcuts, "trigger = text" per line (";addr = House 12, ...")
     "voice_commands": True,      # say "দাঁড়ি" / "comma" / "নতুন লাইন" -> punctuation (v2.8)
     "digits": "keep",            # keep | bangla (০-৯) | english (0-9)
     "keep_history": True,
@@ -788,6 +867,44 @@ def set_autostart(enabled: bool):
                 winreg.DeleteValue(k, APP_ID)
             except FileNotFoundError:
                 pass
+
+
+def disable_old_autostarts():
+    """Older builds started themselves in other ways: v1 ("Bangla Voice to Text", BanglaVoiceToText.exe)
+    put a shortcut in the Startup folder, and install-startup.ps1 added a Kothok.lnk there. Those ran next
+    to Kothok's own Run-key entry, so two apps came up at login. Such shortcuts are renamed to
+    *.disabled-by-kothok (not deleted) and old v1 Run entries are removed. Returns what was changed."""
+    changed = []
+    startup = Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
+    names = ("banglavoicetotext.exe", "kothok.exe")
+    try:
+        for lnk in startup.glob("*.lnk"):
+            raw = lnk.read_bytes().lower()
+            if any(n.encode("ascii") in raw or n.encode("utf-16-le") in raw for n in names):
+                target = lnk.with_name(lnk.name + ".disabled-by-kothok")
+                lnk.replace(target)
+                changed.append(lnk.name)
+    except OSError:
+        log.exception("startup folder cleanup")
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as k:
+            i, old = 0, []
+            while True:
+                try:
+                    name, value, _ = winreg.EnumValue(k, i)
+                except OSError:
+                    break
+                if name != APP_ID and "banglavoicetotext.exe" in str(value).lower():
+                    old.append(name)
+                i += 1
+            for name in old:
+                winreg.DeleteValue(k, name)
+                changed.append("Run\\" + name)
+    except OSError:
+        log.exception("run key cleanup")
+    if changed:
+        log.info("disabled old autostart entries: %s", changed)
+    return changed
 
 
 # --------------------------------------------------------------------------- auto update
@@ -912,12 +1029,35 @@ def engine_available(name):
     return bool(d.exists() and _find(d, "*encoder*.onnx") and _find(d, "*decoder*.onnx") and _find(d, "*tokens.txt"))
 
 
+LIVE_CFG: dict = {}   # the running app's config; engines get a copy at load time, hotwords are read live
+
+
+def _bpe_vocab(model_dir: Path) -> str:
+    """The Bangla model ships only tokens.txt. Hotword boosting needs to split a word into the model's
+    pieces, so a vocab is made from tokens.txt (longer pieces score higher = longest-match split)."""
+    out = Path(os.environ.get("TEMP", str(model_dir))) / "kothok-bn-bpe.vocab"
+    try:
+        if not out.exists() or out.stat().st_mtime < (model_dir / "tokens.txt").stat().st_mtime:
+            lines = []
+            for line in (model_dir / "tokens.txt").read_text(encoding="utf-8").splitlines():
+                tok = line.rsplit(" ", 1)[0]
+                if tok and tok not in ("<blk>", "<sos/eos>", "<unk>", "__DUMMY__"):
+                    lines.append(f"{tok}\t{-1.0 / len(tok):.4f}")
+            out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return str(out)
+    except OSError:
+        log.exception("bpe vocab")
+        return ""
+
+
 class BanglaEngine:
     """Streaming zipformer (Vosk-derived) - low latency, live preview, Bangla script only."""
 
     def __init__(self, _cfg):
         import sherpa_onnx
         d = MODELS / "bn"
+        vocab = _bpe_vocab(d)
+        extra = dict(modeling_unit="bpe", bpe_vocab=vocab, hotwords_score=2.0) if vocab else {}
         self.rec = sherpa_onnx.OnlineRecognizer.from_transducer(
             tokens=str(d / "tokens.txt"), encoder=str(d / "encoder.onnx"),
             decoder=str(d / "decoder.onnx"), joiner=str(d / "joiner.onnx"),
@@ -925,15 +1065,26 @@ class BanglaEngine:
             # beam search (was greedy_search) keeps 4 hypotheses -> fewer wrong letters/words, small CPU cost
             decoding_method="modified_beam_search", max_active_paths=4, enable_endpoint_detection=True,
             rule1_min_trailing_silence=2.4, rule2_min_trailing_silence=1.0, rule3_min_utterance_length=30,
+            **extra,
         )
+        self.hotwords_ok = bool(vocab)
 
     def session(self):
-        return _BanglaSession(self.rec)
+        hot = [w for w in hotword_list(LIVE_CFG) if re.search(r"[\u0980-\u09FF]", w)] if self.hotwords_ok else []
+        return _BanglaSession(self.rec, "/".join(hot))
 
 
 class _BanglaSession:
-    def __init__(self, rec):
-        self.rec, self.stream, self.done, self.sr = rec, rec.create_stream(), [], 16000
+    def __init__(self, rec, hotwords=""):
+        self.rec, self.done, self.sr = rec, [], 16000
+        self.stream = None
+        if hotwords:
+            try:  # boost the user's own words while decoding
+                self.stream = rec.create_stream(hotwords=hotwords)
+            except Exception:
+                log.exception("hotwords")
+        if self.stream is None:
+            self.stream = rec.create_stream()
 
     def _current(self):
         return self.rec.get_result(self.stream).strip()
@@ -1088,14 +1239,17 @@ class _MixedSession:
             return ""
         audio = np.concatenate(self.parts)
         out = []
-        for seg in split_on_pauses(audio):
+        segs = split_on_pauses(audio)
+        for seg in segs:
             s = self.eng.en.create_stream()
             s.accept_waveform(16000, seg)
             self.eng.en.decode_stream(s)
             lang = s.result.lang.strip("<|> ")
             english = s.result.text.strip()
             if lang == "en" and re.search(r"[A-Za-z]", english):
-                out.append(clean_text(english))
+                # ("Thank you." on silence is a known phantom - but only drop it when it is the whole
+                #  recording; inside longer speech it was really said. Was: clean_text on every phrase.)
+                out.append(clean_text(english) if len(segs) == 1 else re.sub(r"\s+", " ", english))
                 log.info("phrase %.1fs -> en", len(seg) / 16000)
             else:
                 out.append(self._bangla(seg))
@@ -1104,6 +1258,41 @@ class _MixedSession:
         if not text:  # VAD found nothing usable - fall back to the live Bangla result
             text = self.live.finish()
         return text
+
+
+def load_audio_file(path: str) -> np.ndarray:
+    """Any audio file -> 16 kHz mono float32. soundfile reads wav, mp3, ogg/opus (WhatsApp), flac;
+    other formats (m4a, mp4, aac, amr...) work when ffmpeg is installed on the PC."""
+    try:
+        import soundfile as sf
+        data, sr = sf.read(path, dtype="float32", always_2d=True)
+        return to_16k(sr, data.mean(axis=1))
+    except Exception as exc:
+        log.info("soundfile could not read %s: %s", path, exc)
+    import shutil
+    import subprocess
+    ff = shutil.which("ffmpeg")
+    if ff:
+        r = subprocess.run([ff, "-v", "error", "-i", path, "-f", "f32le", "-ac", "1", "-ar", "16000", "-"],
+                           capture_output=True, creationflags=0x08000000)
+        if r.returncode == 0 and r.stdout:
+            return np.frombuffer(r.stdout, dtype=np.float32).copy()
+    raise ValueError("এই ফাইলটা পড়া গেল না। wav, mp3, ogg / opus (WhatsApp) বা flac দিন।\n"
+                     "(m4a / mp4-এর জন্য পিসিতে ffmpeg থাকতে হবে।)")
+
+
+def audio_blocks(x: np.ndarray, sr=16000, size=20.0):
+    """Cut long audio into ~20 s blocks, each cut at the quietest moment of its last 5 s (not mid-word)."""
+    hop, i, n = int(sr * 0.03), 0, len(x)
+    while i < n:
+        end = i + int(sr * size)
+        if end >= n:
+            yield x[i:]; return
+        lo = end - int(sr * 5)
+        seg = x[lo:end][: (end - lo) // hop * hop].reshape(-1, hop)
+        cut = lo + int(np.argmin(np.sqrt(np.mean(seg ** 2, axis=1)))) * hop + hop // 2
+        yield x[i:cut]
+        i = cut
 
 
 # "whisper": WhisperEngine disabled - see its docstring
@@ -1147,12 +1336,85 @@ def apply_voice_commands(text: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", text).strip(" \t")
 
 
+def hotword_list(cfg) -> list:
+    return [w.strip() for w in (cfg.get("hotwords") or "").splitlines() if w.strip() and not w.strip().startswith("#")]
+
+
+# Bangla letters that sound (almost) the same - used to match a misheard word to one of the user's hotwords
+_SOUNDALIKE = str.maketrans({"থ": "ত", "ধ": "দ", "ভ": "ব", "ফ": "প", "খ": "ক", "ঘ": "গ", "ছ": "চ", "ঝ": "জ",
+                             "ঠ": "ট", "ঢ": "ড", "শ": "স", "ষ": "স", "ণ": "ন", "য": "জ", "ড়": "র", "ঢ়": "র",
+                             "ী": "ি", "ূ": "ু", "ঈ": "ই", "ঊ": "উ", "ৎ": "ত", "ং": "ঙ", "়": None, "্": None})
+
+
+def _sound_key(word: str) -> str:
+    w = re.sub(r"[^\wঀ-৿]|[।]", "", word.lower())   # keep Bangla vowel signs (\w drops them)
+    w = w.replace("ড়", "র").replace("ঢ়", "র")   # ড় ঢ় typed as two characters
+    return w.translate(_SOUNDALIKE)
+
+
+def apply_hotwords(text: str, words: list) -> str:
+    """After decoding: words (or 2-3 word runs, "rotex it") that sound like one of the user's hotwords
+    become that hotword. Exact sound-alike = replaced; otherwise only long words that are >=85% similar."""
+    if not words or not text.strip():
+        return text
+    from difflib import SequenceMatcher
+    targets = [(hw, _sound_key(hw), len(hw.split())) for hw in words if len(_sound_key(hw)) >= 3]
+    toks = text.split(" ")
+    out, i = [], 0
+    while i < len(toks):
+        best = None
+        for hw, key, n in targets:
+            for size in sorted({n, n + 1, max(1, n - 1)}, reverse=True):
+                if i + size > len(toks):
+                    continue
+                chunk = toks[i:i + size]
+                core = "".join(chunk)
+                trail = re.search(r"[^\w]*$", chunk[-1]).group(0)
+                k = _sound_key(core)
+                if not k:
+                    continue
+                score = 1.0 if k == key else SequenceMatcher(None, k, key).ratio()
+                if score == 1.0 or (len(key) >= 5 and score >= 0.85):
+                    if best is None or (score, size) > (best[0], best[1]):
+                        best = (score, size, hw + trail)
+        if best:
+            out.append(best[2]); i += best[1]
+        else:
+            out.append(toks[i]); i += 1
+    return " ".join(out)
+
+
+def snippet_map(cfg) -> dict:
+    """"trigger = text" lines -> {trigger: text}; "\\n" in the text = new line."""
+    out = {}
+    for line in (cfg.get("snippets") or "").splitlines():
+        if "=" not in line or line.strip().startswith("#"):
+            continue
+        k, v = line.split("=", 1)
+        k, v = k.strip(), v.strip().replace("\\n", "\n")
+        if k and v:
+            out[k] = v
+    return out
+
+
+def apply_snippets(text: str, snippets: dict) -> str:
+    """Spoken triggers ("my address") expand in dictation too."""
+    for k, v in sorted(snippets.items(), key=lambda kv: -len(kv[0])):
+        text = re.sub(r"(?<!\w)" + re.escape(k) + r"(?!\w)", lambda m: v, text, flags=re.I)
+    return text
+
+
 def post_process(text: str, cfg) -> str:
-    """Everything applied to a finished dictation: word fixes -> voice commands -> digits."""
+    """Everything applied to a finished dictation: word fixes -> hotwords -> shortcuts -> voice commands -> digits."""
     try:
         text = apply_word_fixes(text, cfg.get("word_fixes", ""))
     except re.error:
         log.exception("word fixes")
+    try:
+        text = apply_hotwords(text, hotword_list(cfg))
+        text = apply_snippets(text, snippet_map(cfg))
+    except Exception:
+        log.exception("hotwords / shortcuts")
     if cfg.get("voice_commands", True):
         text = apply_voice_commands(text)
     if cfg.get("digits") == "bangla":
@@ -1544,7 +1806,7 @@ def _font(name, size, index=0):
     return ImageFont.load_default()
 
 
-class TypingBar:
+class TypingBarV2:  # pragma: no cover - v2.9 bar, replaced by TypingBar below (v2.10)
     """Avro-style floating bar (v2.9, redesigned): logo | বাংলা / EN switch | mic | grip.
     Drawn with Pillow at 3x and scaled down, so edges and text are smooth; Win11 rounds the window corners.
     Never takes focus (WS_EX_NOACTIVATE), so clicks keep the cursor in the app you are typing in."""
@@ -1678,11 +1940,519 @@ class TypingBar:
         self.lbl.configure(image=self._img, cursor="fleur" if self.hover == "drag" else "hand2" if self.hover else "")
 
 
+class TypingBarV3:  # first v2.10 draft (menu + hide buttons); TypingBar below builds on it
+    """Avro-style floating bar (v2.10): logo | বাংলা / EN | mic | menu | hide-to-tray.
+    - Smooth drag: while the button is down the cursor is polled ~120x a second (Tk motion events
+      arrive in bursts, so the old bar jumped). Drop it on the taskbar to send it to the tray.
+    - Click menu (☰ or right-click anywhere), like Avro's toolbar menu.
+    - Each look (language x mic x hover) is rendered once with Pillow at 3x and cached.
+    Never takes focus (WS_EX_NOACTIVATE); after the menu closes, focus goes back to the app you were in."""
+    W, H, S = 246, 40, 3
+
+    def __init__(self, root, app):
+        self.app = app
+        self.top = tk.Toplevel(root)
+        self.top.overrideredirect(True)
+        self.top.title("Kothok bar")
+        self.top.attributes("-topmost", True)
+        self.lbl = tk.Label(self.top, bd=0, highlightthickness=0, bg="#111915")
+        self.lbl.pack()
+        self.hover, self._key, self._drag_on = None, None, False
+        self._cache = {}
+        self.f_bn = _font("Nirmala.ttc", 15 * self.S, index=1)   # Nirmala UI Bold
+        self.f_en = _font("segoeuib.ttf", 13 * self.S)
+        self.f_ui = _font("segoeuib.ttf", 15 * self.S)
+        self.logo = make_icon("idle", 128).resize((26 * self.S, 26 * self.S))
+        self.lbl.bind("<Button-1>", self._down)
+        self.lbl.bind("<Button-3>", lambda e: self.open_menu())
+        self.lbl.bind("<Motion>", lambda e: self._set_hover(self._zone(e.x)))
+        self.lbl.bind("<Leave>", lambda e: self._set_hover(None))
+        self.top.update_idletasks()
+        self.hwnd = user32.GetParent(self.top.winfo_id()) or self.top.winfo_id()
+        ex = user32.GetWindowLongPtrW(self.hwnd, -20)
+        user32.SetWindowLongPtrW(self.hwnd, -20, ex | 0x08000000 | 0x80 | 0x8)  # NOACTIVATE|TOOLWINDOW|TOPMOST
+        try:  # Windows 11: smooth rounded corners (DWMWA_WINDOW_CORNER_PREFERENCE = ROUND)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(self.hwnd, 33, ctypes.byref(ctypes.c_int(2)), 4)
+        except Exception:
+            pass
+        self.move(*(app.cfg.get("bar_pos") or self.default_pos(app.cfg.get("bar_position", "top-right"))))
+        self.refresh()
+
+    # zones (x px): logo 0-38 | বাংলা 38-96 | EN 96-138 | mic 142-176 | menu 178-210 | hide 210-246
+    def _zone(self, x):
+        if x < 38:
+            return "drag"
+        if x < 96:
+            return "bn"
+        if x < 140:
+            return "en"
+        if x < 177:
+            return "mic"
+        return "menu" if x < 210 else "hide"
+
+    def _set_hover(self, z):
+        if z != self.hover and not self._drag_on:
+            self.hover = z; self.refresh()
+
+    # ---- dragging (whole bar). A press that moves less than 4 px is a click.
+    def _cursor(self):
+        pt = wintypes.POINT()
+        user32.GetCursorPos(ctypes.byref(pt))
+        return pt.x, pt.y
+
+    def _down(self, e):
+        cx, cy = self._cursor()
+        self._start = (cx, cy)
+        self._origin = (self.x, self.y)
+        self._off = (cx - self.x, cy - self.y)
+        self._moved, self._drag_on = False, True
+        self._poll()
+
+    def _poll(self):
+        if not self._drag_on:
+            return
+        cx, cy = self._cursor()
+        if not self._moved and abs(cx - self._start[0]) + abs(cy - self._start[1]) > 4:
+            self._moved = True
+            self.lbl.configure(cursor="fleur")
+        if self._moved:
+            r = wintypes.RECT()
+            user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0)
+            sh = user32.GetSystemMetrics(1)
+            x = min(max(cx - self._off[0], r.left - self.W + 60), r.right - 60)
+            y = min(max(cy - self._off[1], r.top), sh - self.H // 2)   # may go over the taskbar (= drop to tray)
+            if (x, y) != (self.x, self.y):
+                self.move(x, y)
+        if user32.GetAsyncKeyState(0x01) & 0x8000:   # left button still down
+            self.top.after(8, self._poll)
+        else:
+            self._release(cx, cy)
+
+    def _release(self, cx, cy):
+        self._drag_on = False
+        self.lbl.configure(cursor="")
+        if self._moved:
+            r = wintypes.RECT()
+            user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0)
+            if cy >= r.bottom or self.y + self.H // 2 > r.bottom:   # dropped on the taskbar -> tray
+                self.move(*self._origin)
+                self.app.hide_bar_to_tray()
+            else:
+                self.app.cfg["bar_pos"] = [self.x, self.y]; self.app.persist()
+            self._key = None; self.refresh()
+            return
+        z = self._zone(cx - self.x)
+        if z == "bn" and not self.app.typer.enabled or z == "en" and self.app.typer.enabled:
+            self.app.toggle_phonetic()
+        elif z == "mic":
+            self.app.bar_mic()
+        elif z == "menu":
+            self.open_menu()
+        elif z == "hide":
+            self.app.hide_bar_to_tray()
+
+    # ---- Avro-style menu
+    def open_menu(self):
+        a = self.app
+        fg = user32.GetForegroundWindow()
+        m = tk.Menu(self.top, tearoff=0, font=("Segoe UI", 10), bg="#ffffff", fg="#14201b",
+                    activebackground="#d9efe2", activeforeground="#14201b", bd=0, relief="flat")
+        key = PHONETIC_KEYS.get(a.cfg.get("phonetic_key", "F12"), "F12")
+        bn = tk.BooleanVar(value=a.typer.enabled)
+        m.add_checkbutton(label="বাংলা টাইপিং" + (f"   ({key})" if a.cfg.get("phonetic_key", "F12") else ""),
+                          variable=bn, command=a.toggle_phonetic)
+        m.add_command(label=("Stop dictation" if a.recording else "Voice dictation   (" + a.cfg["hotkey"] + ")"),
+                      command=a.bar_mic)
+        m.add_separator()
+        sug = tk.BooleanVar(value=a.cfg.get("typing_suggestions", True))
+        m.add_checkbutton(label="Typing suggestions", variable=sug, command=a.toggle_suggestions)
+        keys = tk.Menu(m, tearoff=0, font=("Segoe UI", 10), bg="#ffffff", fg="#14201b", activebackground="#d9efe2")
+        cur = tk.StringVar(value=a.cfg.get("phonetic_key", "F12"))
+        for k, label in PHONETIC_KEYS.items():
+            keys.add_radiobutton(label=label, value=k, variable=cur, command=lambda k=k: a.set_phonetic_key(k))
+        m.add_cascade(label="Bangla key", menu=keys)
+        where = tk.Menu(m, tearoff=0, font=("Segoe UI", 10), bg="#ffffff", fg="#14201b", activebackground="#d9efe2")
+        pos = tk.StringVar(value=a.cfg.get("bar_position", "top-right"))
+        for k, label in BAR_POSITIONS.items():
+            if k != "hidden":
+                where.add_radiobutton(label=label, value=k, variable=pos, command=lambda k=k: a.set_bar_position(k))
+        m.add_cascade(label="Bar position", menu=where)
+        m.add_separator()
+        m.add_command(label="Open Kothok settings", command=a.show_window)
+        m.add_command(label="Hide bar (to tray)", command=a.hide_bar_to_tray)
+        m.add_separator()
+        m.add_command(label="Exit Kothok", command=a.quit)
+        self._menu_vars = (bn, sug, cur, pos)  # keep Tk variables alive while the menu is open
+        r = wintypes.RECT()
+        user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0)
+        y = self.y + self.H + 2 if self.y + self.H + 300 < r.bottom else self.y - 2
+        try:
+            m.tk_popup(self.x + 178, y)
+        finally:
+            m.grab_release()
+        if fg:  # give the keyboard back to the app the user was typing in
+            self.top.after(50, lambda: user32.SetForegroundWindow(fg))
+
+    def default_pos(self, where="top-right"):
+        r = wintypes.RECT()
+        user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0)  # work area
+        x = {"top-left": r.left + 140, "bottom-left": r.left + 16, "top-center": (r.left + r.right - self.W) // 2,
+             "bottom-right": r.right - self.W - 16}.get(where, r.right - self.W - 140)
+        y = r.bottom - self.H - 70 if where.startswith("bottom") else r.top + 10
+        return x, y
+
+    def move(self, x, y):
+        self.x, self.y = int(x), int(y)
+        user32.SetWindowPos(self.hwnd, None, self.x, self.y, 0, 0, 0x1 | 0x4 | 0x10)
+
+    def show(self, visible):
+        if visible:
+            user32.ShowWindow(self.hwnd, 4)  # SW_SHOWNOACTIVATE
+            user32.SetWindowPos(self.hwnd, wintypes.HWND(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10)
+        else:
+            user32.ShowWindow(self.hwnd, 0)
+
+    def refresh(self):
+        a = self.app
+        mic = "rec" if a.recording else "busy" if a.busy else "idle"
+        key = (a.typer.enabled, mic, self.hover)
+        if key == self._key:
+            return
+        self._key = key
+        img = self._cache.get(key)
+        if img is None:
+            img = self._cache[key] = self._render(*key)
+        self.lbl.configure(image=img, cursor="fleur" if self.hover == "drag" else "hand2" if self.hover else "")
+
+    def _render(self, on, mic, hover):
+        from PIL import Image, ImageDraw, ImageTk
+        s = self.S
+        im = Image.new("RGB", (self.W * s, self.H * s), "#111915")
+        d = ImageDraw.Draw(im)
+        d.rectangle((0, 0, self.W * s - 1, self.H * s - 1), outline="#26332d", width=s)
+        im.paste(self.logo, (7 * s, 7 * s), self.logo)
+        # language switch: one track, the active half filled
+        d.rounded_rectangle((38 * s, 7 * s, 138 * s, 33 * s), radius=13 * s, fill="#1d2722")
+        if on:
+            d.rounded_rectangle((40 * s, 9 * s, 96 * s, 31 * s), radius=11 * s, fill=C_ACCENT)
+        else:
+            d.rounded_rectangle((96 * s, 9 * s, 136 * s, 31 * s), radius=11 * s, fill="#3a4a42")
+        hov_bn, hov_en = hover == "bn" and not on, hover == "en" and on
+        d.text((68 * s, 20 * s), "বাংলা", font=self.f_bn, anchor="mm",
+               fill="#ffffff" if on else ("#d6e2dc" if hov_bn else "#7f8c86"))
+        d.text((116 * s, 20 * s), "EN", font=self.f_en, anchor="mm",
+               fill="#ffffff" if not on else ("#d6e2dc" if hov_en else "#7f8c86"))
+        # mic
+        ring = {"rec": "#e53935", "busy": "#f59e0b"}.get(mic, "#2c3a33" if hover == "mic" else "#1d2722")
+        d.ellipse((145 * s, 6 * s, 173 * s, 34 * s), fill=ring)
+        cx = 159 * s
+        d.rounded_rectangle((cx - 3 * s, 11 * s, cx + 3 * s, 22 * s), radius=3 * s, fill="white")
+        d.arc((cx - 6 * s, 14 * s, cx + 6 * s, 26 * s), 0, 180, fill="white", width=int(1.6 * s))
+        d.line((cx, 26 * s, cx, 29 * s), fill="white", width=int(1.6 * s))
+        # menu (three lines) and hide-to-tray (a dash)
+        for zone, x0 in (("menu", 179), ("hide", 211)):
+            if hover == zone:
+                d.rounded_rectangle((x0 * s, 7 * s, (x0 + 30) * s, 33 * s), radius=8 * s, fill="#2c3a33")
+        for i in range(3):
+            y = (14 + i * 6) * s
+            d.rounded_rectangle((187 * s, y, 201 * s, y + int(1.8 * s)), radius=s, fill="#c9d3ce")
+        d.rounded_rectangle((219 * s, 25 * s, 233 * s, 25 * s + int(2 * s)), radius=s, fill="#c9d3ce")
+        return ImageTk.PhotoImage(im.resize((self.W, self.H), Image.LANCZOS))
+
+
+def _dark_ui():
+    try:
+        import customtkinter as ctk
+        return ctk.get_appearance_mode() == "Dark"
+    except Exception:
+        return False
+
+
+def _icon_font():
+    """Segoe Fluent Icons (Windows 11) or Segoe MDL2 Assets (Windows 10) - same code points."""
+    try:
+        from tkinter import font as tkfont
+        fams = set(tkfont.families())
+        return "Segoe Fluent Icons" if "Segoe Fluent Icons" in fams else "Segoe MDL2 Assets"
+    except Exception:
+        return "Segoe MDL2 Assets"
+
+
+class BarMenu:
+    """Right-click menu of the floating bar (v2.10): a small rounded card with switches and chips instead
+    of the old grey Win32 menu. It never takes focus (WS_EX_NOACTIVATE), so the cursor stays in the app
+    you are typing in; a click anywhere outside or Esc closes it (polled, no global grab)."""
+    PAD, ROW = 6, 36
+
+    def __init__(self, bar):
+        self.bar = bar
+        self.top = None
+
+    @property
+    def app(self):
+        return self.bar.app
+
+    def is_open(self):
+        return self.top is not None
+
+    def close(self):
+        if self.top is not None:
+            try:
+                self.top.destroy()
+            except tk.TclError:
+                pass
+            self.top = None
+
+    def colors(self):
+        if _dark_ui():
+            return dict(bg="#171f1b", line="#2a3631", hov="#22302a", fg="#eef1f6", mut="#8b978f",
+                        chip="#202a25", chip_on="#0f9d58", off="#3a4741", danger="#ff6b6b")
+        return dict(bg="#ffffff", line="#e6ece8", hov="#f0f5f2", fg="#14201b", mut="#6b7872",
+                    chip="#f1f5f3", chip_on="#0f9d58", off="#cdd6d1", danger="#d93025")
+
+    def open(self, x, y):
+        self.close()
+        self.anchor = (x, y)
+        a, c = self.app, self.colors()
+        self.c = c
+        t = self.top = tk.Toplevel(self.bar.top)
+        t.overrideredirect(True)
+        t.attributes("-topmost", True)
+        t.configure(bg=c["bg"])
+        body = tk.Frame(t, bg=c["bg"], padx=self.PAD, pady=self.PAD)
+        body.pack(fill="both", expand=True)
+        self.body = body
+        BN, UI, SM = ("Nirmala UI", 10), ("Segoe UI Variable Text", 10), ("Segoe UI Variable Text", 9)
+
+        # header: logo + name + version
+        h = tk.Frame(body, bg=c["bg"]); h.pack(fill="x", padx=8, pady=(4, 6))
+        from PIL import ImageTk
+        self._logo = ImageTk.PhotoImage(make_icon("idle", 128).resize((22, 22)))
+        tk.Label(h, image=self._logo, bg=c["bg"]).pack(side="left")
+        tk.Label(h, text="কথক", font=("Nirmala UI", 11, "bold"), bg=c["bg"], fg=c["fg"]).pack(side="left", padx=(8, 4))
+        tk.Label(h, text="v" + VERSION, font=SM, bg=c["bg"], fg=c["mut"]).pack(side="left")
+        self.sep()
+
+        key = a.cfg.get("phonetic_key", "F12")
+        self.switch("বাংলা টাইপিং", PHONETIC_KEYS.get(key, "") if key else "", a.typer.enabled,
+                    a.toggle_phonetic, font=BN)
+        self.switch("Typing suggestions", "↑ ↓", a.cfg.get("typing_suggestions", True), a.toggle_suggestions)
+        self.action("\uE720", "Stop dictation" if a.recording else "Voice dictation", a.cfg["hotkey"], a.bar_mic)
+        self.sep()
+        self.chips("Bangla key", [(k, v) for k, v in PHONETIC_KEYS.items()], key, a.set_phonetic_key)
+        pos = a.cfg.get("bar_position", "top-right")
+        self.chips("Bar position", [(k, v) for k, v in BAR_POSITIONS.items() if k != "hidden"],
+                   None if a.cfg.get("bar_pos") else pos, a.set_bar_position)
+        self.sep()
+        # Windows' own icon font (Fluent on Win11, MDL2 on Win10): mic, gear, minimise, power
+        self.action("\uE713", "Kothok settings", "", a.show_window)
+        self.action("\uE921", "Minimize to tray", "", a.hide_bar_to_tray)
+        self.action("\uE7E8", "Exit Kothok", "", a.quit, danger=True)
+
+        t.update_idletasks()
+        w, hh = t.winfo_reqwidth(), t.winfo_reqheight()
+        hwnd = user32.GetParent(t.winfo_id()) or t.winfo_id()
+        ex = user32.GetWindowLongPtrW(hwnd, -20)
+        user32.SetWindowLongPtrW(hwnd, -20, ex | 0x08000000 | 0x80 | 0x8)
+        try:
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(ctypes.c_int(2)), 4)
+        except Exception:
+            pass
+        r = wintypes.RECT()
+        user32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0)
+        x = min(max(x - w, r.left + 4), r.right - w - 4)   # x = right edge to line up with
+        y = y if y + hh < r.bottom - 4 else self.bar.y - hh - 6
+        user32.SetWindowPos(hwnd, wintypes.HWND(-1), int(x), int(max(y, r.top + 4)), 0, 0, 0x1 | 0x10 | 0x40)
+        self.rect = (x, y, x + w, y + hh)
+        self._was_down = True   # the press that opened it is still down
+        t.after(30, self._watch)
+
+    # ---- close on outside click / Esc
+    def _watch(self):
+        if self.top is None:
+            return
+        try:
+            l, tp = self.top.winfo_rootx(), self.top.winfo_rooty()
+            r, b = l + self.top.winfo_width(), tp + self.top.winfo_height()
+        except tk.TclError:
+            self.top = None; return
+        down = any(user32.GetAsyncKeyState(k) & 0x8000 for k in (0x01, 0x02, 0x04))
+        if user32.GetAsyncKeyState(0x1B) & 0x8000:
+            self.close(); return
+        if down and not self._was_down:
+            pt = wintypes.POINT(); user32.GetCursorPos(ctypes.byref(pt))
+            if not (l <= pt.x < r and tp <= pt.y < b):
+                self.close(); return
+        self._was_down = down
+        self.top.after(30, self._watch)
+
+    # ---- building blocks
+    def sep(self):
+        tk.Frame(self.body, bg=self.c["line"], height=1).pack(fill="x", padx=6, pady=4)
+
+    def _row(self, cmd, keep_open=False):
+        c = self.c
+        f = tk.Frame(self.body, bg=c["bg"], height=self.ROW, cursor="hand2")
+        f.pack(fill="x"); f.pack_propagate(False)
+
+        def paint(col):
+            f.configure(bg=col)
+            for w in f.winfo_children():
+                if not getattr(w, "_keep_bg", False):
+                    w.configure(bg=col)
+
+        def click(_e):
+            if not keep_open:
+                self.close()
+            self.app.root.after(10, cmd)
+            if keep_open:
+                self.app.root.after(60, self.reopen)
+
+        f.bind("<Enter>", lambda e: paint(c["hov"]))
+        f.bind("<Leave>", lambda e: paint(c["bg"]))
+        f.bind("<Button-1>", click)
+        f._click = click
+        return f
+
+    def _bind_children(self, f):
+        for w in f.winfo_children():
+            w.bind("<Button-1>", f._click)
+            w.bind("<Enter>", lambda e, f=f: f.event_generate("<Enter>"))
+
+    def reopen(self):
+        if self.top is not None:
+            self.open(*self.anchor)
+
+    def action(self, icon, text, hint, cmd, danger=False):
+        c = self.c
+        f = self._row(cmd)
+        tk.Label(f, text=icon, width=2, font=(_icon_font(), 11), bg=c["bg"],
+                 fg=c["danger"] if danger else c["mut"]).pack(side="left", padx=(8, 6))
+        tk.Label(f, text=text, font=("Segoe UI Variable Text", 10), bg=c["bg"],
+                 fg=c["danger"] if danger else c["fg"]).pack(side="left")
+        if hint:
+            tk.Label(f, text=hint, font=("Segoe UI Variable Text", 9), bg=c["bg"], fg=c["mut"]).pack(side="right", padx=10)
+        self._bind_children(f)
+
+    def switch(self, text, hint, on, cmd, font=("Segoe UI Variable Text", 10)):
+        c = self.c
+        f = self._row(cmd, keep_open=True)
+        tk.Label(f, text=text, font=font, bg=c["bg"], fg=c["fg"]).pack(side="left", padx=(12, 6))
+        if hint:
+            tk.Label(f, text=hint, font=("Segoe UI Variable Text", 9), bg=c["bg"], fg=c["mut"]).pack(side="left")
+        cv = tk.Canvas(f, width=34, height=18, highlightthickness=0, bg=c["bg"])
+        cv.pack(side="right", padx=10)
+        col = c["chip_on"] if on else c["off"]
+        cv.create_oval(1, 1, 17, 17, fill=col, outline=col)
+        cv.create_oval(17, 1, 33, 17, fill=col, outline=col)
+        cv.create_rectangle(9, 1, 25, 17, fill=col, outline=col)
+        kx = 25 if on else 9
+        cv.create_oval(kx - 6, 3, kx + 6, 15, fill="#ffffff", outline="#ffffff")
+        self._bind_children(f)
+
+    def chips(self, title, items, current, cmd):
+        c = self.c
+        tk.Label(self.body, text=title, font=("Segoe UI Variable Text", 9), bg=c["bg"], fg=c["mut"],
+                 anchor="w").pack(fill="x", padx=12, pady=(4, 2))
+        wrap = tk.Frame(self.body, bg=c["bg"]); wrap.pack(fill="x", padx=10, pady=(0, 4))
+        row = None
+        for i, (k, label) in enumerate(items):
+            if i % 3 == 0:
+                row = tk.Frame(wrap, bg=c["bg"]); row.pack(fill="x", pady=2)
+            on = k == current
+            b = tk.Label(row, text=label, font=("Segoe UI Variable Text", 9), cursor="hand2", padx=10, pady=3,
+                         bg=c["chip_on"] if on else c["chip"], fg="#ffffff" if on else c["fg"])
+            b.pack(side="left", padx=2)
+            if not on:
+                b.bind("<Enter>", lambda e, b=b: b.configure(bg=c["hov"] if c["hov"] != c["chip"] else c["line"]))
+                b.bind("<Leave>", lambda e, b=b: b.configure(bg=c["chip"]))
+
+            def pick(_e, k=k):
+                self.app.root.after(10, lambda: cmd(k))
+                self.app.root.after(60, self.reopen)
+            b.bind("<Button-1>", pick)
+
+
+class TypingBar(TypingBarV3):
+    """Floating bar v2.10: just logo | বাংলা / EN | mic, follows the light/dark theme.
+    Everything else (minimize to tray, keys, position, settings, exit) is in the right-click menu (BarMenu),
+    like Avro. The whole bar can be dragged; dropping it on the taskbar still sends it to the tray."""
+    W, H, S = 176, 40, 3
+
+    def __init__(self, root, app):
+        self.menu = BarMenu(self)
+        super().__init__(root, app)
+
+    def _zone(self, x):
+        if x < 38:
+            return "drag"
+        if x < 94:
+            return "bn"
+        if x < 134:
+            return "en"
+        return "mic"
+
+    def open_menu(self):
+        if self.menu.is_open():
+            self.menu.close(); return
+        self.menu.open(self.x + self.W, self.y + self.H + 6)
+
+    def _release(self, cx, cy):
+        if self.menu.is_open():
+            self.menu.close()
+        super()._release(cx, cy)
+
+    def refresh(self):
+        a = self.app
+        mic = "rec" if a.recording else "busy" if a.busy else "idle"
+        key = (a.typer.enabled, mic, self.hover, _dark_ui())
+        if key == self._key:
+            return
+        self._key = key
+        img = self._cache.get(key)
+        if img is None:
+            img = self._cache[key] = self._render(*key)
+        self.lbl.configure(image=img, bg="#171f1b" if key[3] else "#ffffff",
+                           cursor="fleur" if self.hover == "drag" else "hand2" if self.hover else "")
+
+    def _render(self, on, mic, hover, dark=False):
+        from PIL import Image, ImageDraw, ImageTk
+        s = self.S
+        p = (dict(bg="#171f1b", edge="#2a3631", track="#222c27", off="#8b978f", offh="#d6e2dc",
+                  idle="#222c27", idleh="#2c3a33", micfg="#ffffff") if dark else
+             dict(bg="#ffffff", edge="#dfe7e2", track="#eef3f0", off="#7a8882", offh="#14201b",
+                  idle="#eef3f0", idleh="#e1eae5", micfg="#14201b"))
+        im = Image.new("RGB", (self.W * s, self.H * s), p["bg"])
+        d = ImageDraw.Draw(im)
+        d.rectangle((0, 0, self.W * s - 1, self.H * s - 1), outline=p["edge"], width=s)
+        im.paste(self.logo, (7 * s, 7 * s), self.logo)
+        # language segmented switch
+        d.rounded_rectangle((38 * s, 7 * s, 134 * s, 33 * s), radius=13 * s, fill=p["track"])
+        if on:
+            d.rounded_rectangle((40 * s, 9 * s, 94 * s, 31 * s), radius=11 * s, fill=C_ACCENT)
+        else:
+            d.rounded_rectangle((94 * s, 9 * s, 132 * s, 31 * s), radius=11 * s, fill="#3a4a42" if dark else "#14201b")
+        d.text((67 * s, 20 * s), "বাংলা", font=self.f_bn, anchor="mm",
+               fill="#ffffff" if on else (p["offh"] if hover == "bn" else p["off"]))
+        d.text((113 * s, 20 * s), "EN", font=self.f_en, anchor="mm",
+               fill="#ffffff" if not on else (p["offh"] if hover == "en" else p["off"]))
+        # mic button
+        ring = {"rec": "#e53935", "busy": "#f59e0b"}.get(mic, p["idleh"] if hover == "mic" else p["idle"])
+        fg = "#ffffff" if mic in ("rec", "busy") else p["micfg"]
+        d.ellipse((141 * s, 6 * s, 169 * s, 34 * s), fill=ring)
+        cx = 155 * s
+        d.rounded_rectangle((cx - 3 * s, 11 * s, cx + 3 * s, 22 * s), radius=3 * s, fill=fg)
+        d.arc((cx - 6 * s, 14 * s, cx + 6 * s, 26 * s), 0, 180, fill=fg, width=int(1.6 * s))
+        d.line((cx, 26 * s, cx, 29 * s), fill=fg, width=int(1.6 * s))
+        return ImageTk.PhotoImage(im.resize((self.W, self.H), Image.LANCZOS))
+
+
 # --------------------------------------------------------------------------- app
 class App:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.cfg = load_config()
+        LIVE_CFG.clear(); LIVE_CFG.update(self.cfg)
         self.ui = queue.Queue()
         self.engine = None
         self.engine_name = None
@@ -1713,6 +2483,8 @@ class App:
         self.typer.suggestions = self.cfg.get("typing_suggestions", True)
         self.typer.on_candidates = lambda cands, sel: self.ui.put(("cands", (cands, sel)))
         self.hook.typer = self.typer
+        self.hook.expander = TextExpander()
+        self.sync_snippets()
         try:
             self.hook.set_typer_key(self.cfg.get("phonetic_key", "F12"))
         except ValueError:
@@ -1789,7 +2561,9 @@ class App:
         self.root.after(20, self.pump)
 
     def handle(self, kind, payload):
-        if kind == "hook" and payload == "phonetic":
+        if kind == "call":  # run on the Tk thread (from worker threads)
+            payload()
+        elif kind == "hook" and payload == "phonetic":
             self.toggle_phonetic()
         elif kind == "hook":
             if self.paused and not isinstance(payload, tuple):
@@ -1980,6 +2754,10 @@ class App:
 
         menu = Menu(
             Item("Open Kothok", on(self.show_window), default=True),
+            Item("Audio file → text…", on(self.transcribe_file)),
+            Item("My words (hotwords, shortcuts)…", on(self.edit_my_words)),
+            Item("Show typing bar", on(self.toggle_bar),
+                 checked=lambda i: self.cfg.get("typing_bar", True) and self.cfg.get("bar_position") != "hidden"),
             Item(lambda i: "■  Stop dictation" if self.recording else "●  Start dictation",
                  on(lambda: self.stop_recording() if self.recording else self.start_recording())),
             Item("Copy last dictation", on(self.copy_last), enabled=lambda i: bool(self.history)),
@@ -2076,8 +2854,29 @@ class App:
         self.stop_recording() if self.recording else self.start_recording()
 
     def toggle_bar(self):
+        # (was: set_bar_position("hidden" / "top-right") - showing it again lost the dragged position)
         visible = self.cfg.get("typing_bar", True) and self.cfg.get("bar_position") != "hidden"
-        self.set_bar_position("hidden" if visible else "top-right")
+        self.hide_bar_to_tray() if visible else self.show_bar()
+
+    def hide_bar_to_tray(self):
+        """Like Avro: the bar goes away, Kothok keeps running in the tray (tray menu brings it back)."""
+        self.cfg["typing_bar"] = False; self.persist()
+        self.bar.show(False)
+        if hasattr(self, "barpos_var"):
+            self.barpos_var.set(BAR_POSITIONS["hidden"])
+        if not self.cfg.get("bar_tray_hint_shown"):
+            self.cfg["bar_tray_hint_shown"] = True; self.persist()
+            self.notify("বারটা tray-তে রাখা হলো। আবার দেখাতে tray icon-এ right-click → Show typing bar।")
+
+    def show_bar(self):
+        if self.cfg.get("bar_position") == "hidden":
+            self.cfg["bar_position"] = "top-right"
+        self.cfg["typing_bar"] = True; self.persist()
+        if not self.cfg.get("bar_pos"):
+            self.bar.move(*self.bar.default_pos(self.cfg["bar_position"]))
+        self.bar.show(True)
+        if hasattr(self, "barpos_var"):
+            self.barpos_var.set(BAR_POSITIONS[self.cfg["bar_position"]])
 
     def set_bar_position(self, where):
         """Preset spot for the floating bar (or hidden). Dragging it later still works."""
@@ -2340,8 +3139,11 @@ class App:
         outer.grid_rowconfigure(4, weight=1)
         bf = ctk.CTkFrame(c, fg_color="transparent")
         bf.grid(row=0, column=2, sticky="e", padx=16, pady=(10, 4))
-        ctk.CTkButton(bf, text="Word fixes", width=100, height=28, command=self.edit_word_fixes, fg_color=C_ACCENT,
+        # (was: "Word fixes" -> edit_word_fixes; now one "My words" dialog with hotwords and shortcuts too)
+        ctk.CTkButton(bf, text="My words", width=90, height=28, command=self.edit_my_words, fg_color=C_ACCENT,
                       hover_color=C_ACCENT_H, font=F(12, "bold")).pack(side="left", padx=(0, 8))
+        ctk.CTkButton(bf, text="File → text", width=90, height=28, command=self.transcribe_file, fg_color=C_KEY,
+                      text_color=C_TEXT, hover_color=C_BORDER, font=F(12)).pack(side="left", padx=(0, 8))
         ctk.CTkButton(bf, text="History", width=80, height=28, command=self.open_history, fg_color=C_KEY,
                       text_color=C_TEXT, hover_color=C_BORDER, font=F(12)).pack(side="left", padx=(0, 8))
         ctk.CTkButton(bf, text="Copy last", width=90, height=28, command=self.copy_last, fg_color=C_KEY,
@@ -2581,10 +3383,128 @@ class App:
             self.set_status(f"Ready — {self.hotkey_hint()}{typing}", "idle")
 
     def persist(self):
+        LIVE_CFG.clear(); LIVE_CFG.update(self.cfg)
         try:
             save_config(self.cfg)
         except OSError:
             log.exception("save config")
+
+    def sync_snippets(self):
+        snips = snippet_map(self.cfg)
+        self.hook.expander.snippets = snips
+        self.typer.snippets = snips
+
+    # ---- "My words": word fixes + hotwords + text shortcuts in one dialog (v2.10)
+    def edit_my_words(self, tab="Hotwords"):
+        import customtkinter as ctk
+        F, BN = self.F, self.BN
+        w = ctk.CTkToplevel(self.root)
+        w.title("My words"); w.geometry("560x520"); w.transient(self.root); w.grab_set()
+        w.configure(fg_color=C_BG)
+        tv = ctk.CTkTabview(w, fg_color=C_CARD, segmented_button_selected_color=C_ACCENT,
+                            segmented_button_selected_hover_color=C_ACCENT_H, segmented_button_fg_color=C_KEY,
+                            segmented_button_unselected_color=C_KEY, segmented_button_unselected_hover_color=C_BORDER,
+                            text_color=C_TEXT, corner_radius=12)
+        tv.pack(fill="both", expand=True, padx=12, pady=(6, 0))
+        pages = [
+            ("Hotwords", "hotwords", "আপনার নাম, কোম্পানি, বিশেষ শব্দ — প্রতি লাইনে একটা",
+             "কথা বলার সময় এগুলোকে বেশি গুরুত্ব দেওয়া হয়, আর কাছাকাছি শোনালে ঠিক বানানে বসে।\n"
+             "Example:  কথক     রোটেক্সিট     Rotexit     Dhaka Bank"),
+            ("Text shortcuts", "snippets", "ছোট শব্দ = পুরো লেখা   (প্রতি লাইনে একটা)",
+             "টাইপ করে Space / Enter চাপলে পুরো লেখা বসে যায়; বললেও কাজ করে।  \\n = নতুন লাইন\n"
+             "Example:  ;addr = বাড়ি ১২, রোড ৫, ধানমন্ডি, ঢাকা     ;mail = hello@example.com"),
+            ("Word fixes", "word_fixes", "ভুল শব্দ = সঠিক শব্দ   (প্রতি লাইনে একটা)",
+             "Example:  কতক = কথক     rotex it = rotexit\nEvery dictation is corrected with this list."),
+        ]
+        boxes = {}
+        for title, key, head, hint in pages:
+            t = tv.add(title)
+            ctk.CTkLabel(t, text=head, font=BN(14, "bold"), text_color=C_TEXT).pack(anchor="w", padx=6, pady=(4, 2))
+            ctk.CTkLabel(t, text=hint, font=BN(11), text_color=C_MUTED, justify="left").pack(anchor="w", padx=6)
+            box = ctk.CTkTextbox(t, font=BN(14), fg_color=C_KEY, text_color=C_TEXT, corner_radius=10)
+            box.pack(fill="both", expand=True, padx=6, pady=8)
+            box.insert("1.0", self.cfg.get(key, ""))
+            boxes[key] = box
+        tv.set(tab)
+        self.centre_dialog(w)
+
+        def done():
+            for key, box in boxes.items():
+                self.cfg[key] = box.get("1.0", "end").strip()
+            self.persist(); self.sync_snippets(); w.destroy()
+        ctk.CTkButton(w, text="Save", command=done, fg_color=C_ACCENT, hover_color=C_ACCENT_H,
+                      font=F(12, "bold")).pack(anchor="e", padx=16, pady=12)
+
+    # ---- audio file -> text (v2.10)
+    def transcribe_file(self):
+        from tkinter import filedialog
+        import customtkinter as ctk
+        if not self.engine:
+            messagebox.showinfo(APP_NAME, "ভয়েস মডেল এখনো লোড হচ্ছে, একটু পরে আবার চেষ্টা করুন।"); return
+        path = filedialog.askopenfilename(
+            parent=self.root, title="Audio file → text",
+            filetypes=[("Audio", "*.wav *.mp3 *.ogg *.opus *.oga *.flac *.m4a *.mp4 *.aac *.amr *.webm"), ("All files", "*.*")])
+        if not path:
+            return
+        F, BN = self.F, self.BN
+        w = ctk.CTkToplevel(self.root)
+        w.title("Audio file → text"); w.geometry("640x500"); w.transient(self.root)
+        w.configure(fg_color=C_BG)
+        self.centre_dialog(w)
+        ctk.CTkLabel(w, text=Path(path).name, font=F(13, "bold"), text_color=C_TEXT).pack(anchor="w", padx=16, pady=(14, 0))
+        status = ctk.CTkLabel(w, text="ফাইল পড়ছি…", font=BN(12), text_color=C_MUTED)
+        status.pack(anchor="w", padx=16)
+        bar = ctk.CTkProgressBar(w, progress_color=C_ACCENT); bar.set(0)
+        bar.pack(fill="x", padx=16, pady=(6, 0))
+        box = ctk.CTkTextbox(w, font=BN(14), fg_color=C_KEY, text_color=C_TEXT, corner_radius=10, wrap="word")
+        box.pack(fill="both", expand=True, padx=16, pady=10)
+        row = ctk.CTkFrame(w, fg_color="transparent"); row.pack(fill="x", padx=16, pady=(0, 14))
+        state = {"stop": False}
+
+        def copy():
+            clipboard_set(box.get("1.0", "end").strip()); status.configure(text="কপি হয়েছে ✓")
+
+        def save():
+            out = filedialog.asksaveasfilename(parent=w, defaultextension=".txt", initialfile=Path(path).stem + ".txt",
+                                               filetypes=[("Text", "*.txt")])
+            if out:
+                Path(out).write_text(box.get("1.0", "end").strip() + "\n", encoding="utf-8")
+                status.configure(text="সেভ হয়েছে: " + Path(out).name)
+        ctk.CTkButton(row, text="Copy", width=90, command=copy, fg_color=C_ACCENT, hover_color=C_ACCENT_H,
+                      font=F(12, "bold")).pack(side="left")
+        ctk.CTkButton(row, text="Save .txt", width=90, command=save, fg_color=C_KEY, text_color=C_TEXT,
+                      hover_color=C_BORDER, font=F(12)).pack(side="left", padx=8)
+        ctk.CTkButton(row, text="Close", width=80, command=lambda: (state.update(stop=True), w.destroy()),
+                      fg_color=C_KEY, text_color=C_TEXT, hover_color=C_BORDER, font=F(12)).pack(side="right")
+        w.protocol("WM_DELETE_WINDOW", lambda: (state.update(stop=True), w.destroy()))
+
+        def ui(fn):
+            self.ui.put(("call", lambda: w.winfo_exists() and fn()))
+
+        def work():
+            try:
+                audio = load_audio_file(path)
+            except Exception as exc:
+                ui(lambda: status.configure(text=str(exc), text_color=C_RED)); return
+            total = max(1, len(audio))
+            mins = total / 16000 / 60
+            ui(lambda: status.configure(text=f"লিখছি… ({mins:.1f} মিনিট অডিও)"))
+            cfg = dict(self.cfg, voice_commands=False)
+            done = 0
+            for block in audio_blocks(audio):
+                if state["stop"]:
+                    return
+                s = self.engine.session()
+                s.feed(16000, block)
+                text = post_process(s.finish().strip(), cfg)
+                done += len(block)
+                frac = done / total
+                if text:
+                    ui(lambda t=text: (box.insert("end", t + " "), box.see("end")))
+                ui(lambda f=frac: (bar.set(f), status.configure(text=f"লিখছি… {int(f * 100)}%")))
+            ui(lambda: status.configure(text="শেষ ✓  — Copy বা Save .txt চাপুন", text_color=C_ACCENT))
+            log.info("transcribed file %.1f min", mins)
+        threading.Thread(target=work, name="FileTranscribe", daemon=True).start()
 
     def add_history(self, text):
         self.history.append(text)
@@ -2685,6 +3605,27 @@ class App:
             self._centred = True
             self.root.after(60, self.centre_window)
 
+    def centre_dialog(self, w):
+        """Put a dialog in the middle of the settings window (real pixels; Tk geometry is DPI-scaled)."""
+        def place():
+            try:
+                hwnd = user32.GetParent(w.winfo_id()) or w.winfo_id()
+                main = user32.GetParent(self.root.winfo_id()) or self.root.winfo_id()
+                a, b, wa = wintypes.RECT(), wintypes.RECT(), wintypes.RECT()
+                user32.GetWindowRect(hwnd, ctypes.byref(a))
+                user32.SystemParametersInfoW(0x30, 0, ctypes.byref(wa), 0)
+                if user32.IsWindowVisible(main):
+                    user32.GetWindowRect(main, ctypes.byref(b))
+                else:
+                    b = wa
+                dw, dh = a.right - a.left, a.bottom - a.top
+                x = min(max(b.left + (b.right - b.left - dw) // 2, wa.left), wa.right - dw)
+                y = min(max(b.top + (b.bottom - b.top - dh) // 2, wa.top), wa.bottom - dh)
+                user32.SetWindowPos(hwnd, None, x, y, 0, 0, 0x1 | 0x4)
+            except Exception:
+                log.exception("centre dialog")
+        w.after(60, place)
+
     def centre_window(self):
         """Centre the window in the work area (screen minus taskbar), using real pixel sizes."""
         try:
@@ -2780,6 +3721,7 @@ def main():
     except OSError:
         pass
     globals()["_MUTEX"] = single_instance()  # must stay alive for the process lifetime
+    disable_old_autostarts()  # old v1 / install-startup.ps1 shortcuts started a second app at login
     log.info("starting %s %s from %s", APP_NAME, VERSION, ROOT)
     splash_text("Starting…")
     import customtkinter as ctk

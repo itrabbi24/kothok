@@ -11,6 +11,9 @@ const features = [
   { icon: "🇧🇩", title: "বাংলা + English একসাথে", text: "\"আমি আজকে I want to make a coffee\" — যেভাবে কথা বলেন, সেভাবেই লেখা।" },
   { icon: "⌨️", title: "যেকোনো অ্যাপে", text: "Word, Chrome, Facebook, WhatsApp, VS Code — কার্সর যেখানে, লেখা সেখানে।" },
   { icon: "⌨️", title: "Avro-র মতো বাংলা টাইপিং", text: "F12 চাপুন, ইংরেজি অক্ষরে লিখুন: ami → আমি, somossa → সমস্যা। ডিকশনারি থেকে শব্দ সাজেশন, ↑ ↓ দিয়ে বাছাই — ভয়েস আর টাইপিং এক অ্যাপেই।" },
+  { icon: "🧭", title: "Avro-র মতো floating bar", text: "ছোট একটা bar-এ বাংলা / EN আর মাইক। right-click করলেই সব অপশন — কী বদলানো, জায়গা বদলানো, tray-তে minimize। টেনে taskbar-এ ফেললেও লুকিয়ে যায়।" },
+  { icon: "🎯", title: "Hotwords আর Text shortcuts", text: "নিজের নাম বা বিশেষ শব্দ ঠিক বানানে আসে; ;addr লিখে Space চাপলেই পুরো ঠিকানা বসে যায়।" },
+  { icon: "🎧", title: "অডিও ফাইল থেকে লেখা", text: "WhatsApp ভয়েস মেসেজ, mp3, wav — ফাইল দিন, কথক লিখে দেবে। Copy বা .txt সেভ।" },
   { icon: "📦", title: "ইনস্টলার বা portable", text: "Kothok-Setup.exe দিয়ে সাধারণ অ্যাপের মতো ইনস্টল করুন (admin লাগে না), অথবা portable zip খুলে সরাসরি চালান।" },
   { icon: "🎚️", title: "লাইভ popup, যেখানে চান", text: "কথা বলার সময় সাউন্ড বার নড়ে। popup-টা নিচে মাঝখানে, ঘড়ির উপরে, বাম কোণে বা উপরে — যেখানে খুশি রাখুন।" },
   { icon: "📝", title: "নিজের শব্দ তালিকা", text: "নাম বা যে শব্দ বারবার ভুল আসে, \"Word fixes\"-এ একবার লিখে দিন (ভুল = সঠিক) — এরপর থেকে নিজে থেকেই ঠিক হয়ে যাবে।" },
@@ -20,6 +23,28 @@ const features = [
   { icon: "🌗", title: "লাইট / ডার্ক থিম", text: "লাইট, ডার্ক, অথবা Windows-এর থিমের সাথে মিলিয়ে — যেটা চোখে আরাম।" },
   { icon: "🔄", title: "নিজে থেকে আপডেট", text: "নতুন ভার্সন এলে ব্যাকগ্রাউন্ডে চুপচাপ আপডেট হয়ে যায়, আপনার সেটিংস ঠিক থাকে।" },
   { icon: "💚", title: "ফ্রি ও ওপেন সোর্স", text: "MIT লাইসেন্স। কোড GitHub-এ খোলা — দেখুন, শিখুন, অবদান রাখুন।" },
+];
+
+// what came in the latest version - screenshots are from the real app
+const whatsNew = [
+  {
+    tag: "Avro-র মতো",
+    title: "নতুন floating bar, right-click করলেই সব",
+    text: "ছোট্ট bar-এ শুধু বাংলা / EN আর মাইক। right-click করলে আধুনিক মেনু: বাংলা টাইপিং আর সাজেশনের সুইচ, কোন কী দিয়ে চালু হবে, bar কোথায় থাকবে, সেটিংস আর Minimize to tray। টেনে যেকোনো জায়গায় রাখুন, taskbar-এ ফেলে দিলে tray-তে চলে যায়।",
+    img: "/features/bar-menu.png", bare: true, w: 303, h: 526, alt: "কথক-এর floating bar আর right-click মেনু",
+  },
+  {
+    tag: "Hotwords + Text shortcuts",
+    title: "আপনার নিজের শব্দ, আপনার নিজের শর্টকাট",
+    text: "নিজের নাম, কোম্পানি বা বিশেষ শব্দ Hotwords-এ লিখে রাখুন — কথা বলার সময় এগুলো বেশি গুরুত্ব পায়, কাছাকাছি শোনালেও ঠিক বানানে বসে। আর ;addr লিখে Space চাপলেই পুরো ঠিকানা, ;mail দিলে ইমেইল — যেকোনো অ্যাপে, বাংলা বা English মোডে।",
+    img: "/features/my-words.png", w: 562, h: 552, alt: "My words: Hotwords, Text shortcuts আর Word fixes",
+  },
+  {
+    tag: "অডিও ফাইল → লেখা",
+    title: "ভয়েস মেসেজ বা রেকর্ডিং থেকে লেখা",
+    text: "WhatsApp ভয়েস মেসেজ (.opus), mp3, wav বা flac ফাইল বেছে দিন — কথক পুরোটা শুনে লিখে দেবে, অফলাইনেই। লম্বা রেকর্ডিং টুকরো টুকরো করে লেখে, কতটা হলো তা দেখায়; শেষে Copy বা .txt হিসেবে সেভ।",
+    img: "/features/file-text.png", w: 642, h: 532, alt: "Audio file → text উইন্ডো",
+  },
 ];
 
 const steps = [
@@ -48,6 +73,7 @@ export default function Home() {
           </a>
           <div className="nav-right">
           <nav>
+            <a href="#new">নতুন</a>
             <a href="#features">বৈশিষ্ট্য</a>
             <a href="#how">ব্যবহার</a>
             <a href="#faq">প্রশ্নোত্তর</a>
@@ -84,6 +110,27 @@ export default function Home() {
               <ReleaseInfo />
             </div>
             <Demo />
+          </div>
+        </section>
+
+        <section id="new" className="section alt">
+          <div className="wrap">
+            <p className="pill center-pill">নতুন ভার্সনে যা এসেছে</p>
+            <h2>আরও সহজ, আরও আপনার মতো</h2>
+            <div className="news">
+              {whatsNew.map((f, i) => (
+                <article className={"new-row" + (i % 2 ? " flip" : "")} key={f.title}>
+                  <div className="new-text">
+                    <span className="new-tag">{f.tag}</span>
+                    <h3>{f.title}</h3>
+                    <p>{f.text}</p>
+                  </div>
+                  <div className="stage">
+                    <img className={f.bare ? "bare" : undefined} src={f.img} alt={f.alt} width={f.w} height={f.h} loading="lazy" />
+                  </div>
+                </article>
+              ))}
+            </div>
           </div>
         </section>
 

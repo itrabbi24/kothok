@@ -28,6 +28,53 @@
 
 ---
 
+## 🆕 নতুন কী এসেছে (v2.10)
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### Avro-র মতো floating bar
+ছোট্ট bar-এ শুধু **বাংলা / EN** আর **মাইক**। bar-এ **right-click** করলে মেনু খোলে:
+- বাংলা টাইপিং আর সাজেশনের সুইচ
+- কোন কী দিয়ে বাংলা চালু হবে (F12, Ctrl+Space…)
+- bar কোথায় থাকবে
+- সেটিংস, **Minimize to tray**, Exit
+
+টেনে যেকোনো জায়গায় রাখুন। taskbar-এ টেনে ফেলে দিলেও tray-তে চলে যায়।
+
+</td>
+<td width="50%" align="center"><img src="website/public/features/bar-menu.png" width="260" alt="Floating bar and right-click menu"></td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### Hotwords + Text shortcuts
+**My words** বাটনে তিনটা ট্যাব:
+- **Hotwords** — নিজের নাম, কোম্পানি, বিশেষ শব্দ। কথা বলার সময় এগুলো বেশি গুরুত্ব পায়, কাছাকাছি শোনালেও ঠিক বানানে বসে (`কতক` → `কথক`, `rotex it` → `Rotexit`)।
+- **Text shortcuts** — `;addr` লিখে Space চাপলেই পুরো ঠিকানা, `;mail` দিলে ইমেইল। যেকোনো অ্যাপে, বাংলা বা English মোডে। বললেও কাজ করে।
+- **Word fixes** — আগের মতোই `ভুল = সঠিক`।
+
+</td>
+<td width="50%" align="center"><img src="website/public/features/my-words.png" width="380" alt="My words dialog"></td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### অডিও ফাইল → লেখা
+**File → text** বাটন (বা tray মেনু) থেকে ফাইল বেছে দিন — WhatsApp ভয়েস মেসেজ (`.opus`), `mp3`, `wav`, `ogg`, `flac`। কথক পুরোটা শুনে লিখে দেবে, অফলাইনেই। লম্বা রেকর্ডিং টুকরো করে লেখে, কতটা হলো দেখায়; শেষে **Copy** বা **Save .txt**।
+
+`m4a` / `mp4`-এর জন্য পিসিতে ffmpeg থাকতে হবে।
+
+</td>
+<td width="50%" align="center"><img src="website/public/features/file-text.png" width="380" alt="Audio file to text window"></td>
+</tr>
+</table>
+
+এছাড়া: পুরনো ভার্সনের (Bangla Voice to Text) Startup shortcut থেকে লগইনের সময় দুটো অ্যাপ চালু হয়ে যেত — এখন কথক নিজেই সেটা বন্ধ করে দেয়।
+
+---
+
 ## কথক কী?
 
 কথক একটা ছোট্ট Windows অ্যাপ, যেটা system tray-তে বসে থাকে। Word, Chrome, WhatsApp, Facebook, VS Code — যেখানেই কার্সর থাকুক, শর্টকাট (ডিফল্ট **Alt+R**) চেপে ধরে কথা বলুন, ছেড়ে দিন। আপনার কথা লেখা হয়ে ঠিক সেখানেই বসে যাবে।
@@ -38,6 +85,9 @@
 
 - **১০০% অফলাইন** — ইন্টারনেট, ক্লাউড বা কোনো API লাগে না। আপনার ভয়েস কখনো আপনার পিসির বাইরে যায় না।
 - **Avro-র মতো বাংলা টাইপিং (নতুন, v2.9)** — **F12** চাপুন, ইংরেজি অক্ষরে লিখুন: `ami` → আমি, `somossa` → সমস্যা। ডিকশনারি থেকে শব্দ সাজেশন আসে, **↑ ↓** দিয়ে অন্য শব্দ বাছাই করুন — কোনটা বাছলেন তা মনে রাখে। উপরে ডানে ছোট একটা floating bar থাকে (বাংলা / EN সুইচ আর মাইক), যেখানে খুশি টেনে রাখা যায়।
+- **নতুন floating bar (v2.10)** — লাইট/ডার্ক থিমের সাথে মিলে যায়, টানলে মসৃণভাবে সরে। bar-এ **right-click** করলে Avro-র মতো মেনু: বাংলা টাইপিং আর সাজেশন চালু/বন্ধ, Bangla key, bar-এর জায়গা, সেটিংস, **Minimize to tray**। bar-টা টেনে taskbar-এ ছেড়ে দিলেও tray-তে চলে যায়; ফেরাতে tray আইকনে right-click → *Show typing bar*।
+- **Hotwords আর Text shortcuts (v2.10)** — নিজের শব্দ ঠিক বানানে আসে; `;addr` + Space → পুরো ঠিকানা।
+- **অডিও ফাইল থেকে লেখা (v2.10)** — WhatsApp ভয়েস মেসেজ, mp3, wav, flac → লেখা।
 - **ইনস্টলার বা portable** — `Kothok-Setup.exe` দিয়ে সাধারণ অ্যাপের মতো ইনস্টল করুন (admin লাগে না, Start menu-তে আসে, Uninstall করা যায়), অথবা portable zip খুলে চালান।
 - **বাংলা + English মিশিয়ে** বলা যায়, অথবা শুধু বাংলার জন্য দ্রুত মোড।
 - **Hold-to-talk** অথবা **Press to start/stop** — দুই রকম মোড।
