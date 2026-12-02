@@ -28,6 +28,12 @@ const features = [
 // what came in the latest version - screenshots are from the real app
 const whatsNew = [
   {
+    tag: "নতুন Installer",
+    title: "Next চাপলেই ইনস্টল, আপডেট নিজে থেকেই",
+    text: "Kothok-Setup.exe চালান — admin লাগে না, Start menu আর Desktop-এ আইকন বসে যায়। নতুন ভার্সন এলে Windows নোটিফিকেশন আসে, tray মেনুর \"Update now\" চাপলেই আপডেট — নাহলে আপনি ফাঁকা থাকলে নিজে থেকেই হয়ে যায়। আপনার সেটিংস, শব্দ তালিকা সব ঠিক থাকে।",
+    img: "/features/installer.png", w: 598, h: 464, alt: "কথক installer-এর welcome page",
+  },
+  {
     tag: "Avro-র মতো",
     title: "নতুন floating bar, right-click করলেই সব",
     text: "ছোট্ট bar-এ শুধু বাংলা / EN আর মাইক। right-click করলে আধুনিক মেনু: বাংলা টাইপিং আর সাজেশনের সুইচ, কোন কী দিয়ে চালু হবে, bar কোথায় থাকবে, সেটিংস আর Minimize to tray। টেনে যেকোনো জায়গায় রাখুন, taskbar-এ ফেলে দিলে tray-তে চলে যায়।",
@@ -204,23 +210,26 @@ export default function Home() {
           <div className="wrap narrow center">
             <h2>দেখুন কীভাবে কাজ করে</h2>
             <div className="video">
-              <iframe
+              {/* our own promo video (tools/video) - the old YouTube Short embed is kept below, commented */}
+              <video src="/kothok-demo.mp4" poster="/kothok-demo-poster.jpg" controls playsInline preload="metadata" />
+              {/* <iframe
                 src="https://www.youtube-nocookie.com/embed/Hz5dy29OMLA?rel=0"
                 title="কথক — ভয়েস টাইপিং ডেমো"
                 loading="lazy"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 allowFullScreen
-              />
+              /> */}
             </div>
-            <p className="muted small">
+            {/* <p className="muted small">
               <a href="https://youtube.com/shorts/Hz5dy29OMLA" className="accent">YouTube-এ দেখুন ↗</a>
-            </p>
+            </p> */}
           </div>
         </section>
 
         <section className="section final">
           <div className="wrap narrow center">
-            <img src="/logo.png" alt="" width="84" height="84" />
+            {/* was: <img src="/logo.png" alt="" width="84" height="84" /> - now the mascot */}
+            <img src="/mascot.png" alt="কথক mascot" width="180" height="197" className="mascot" />
             <h2>আজই কথা বলে লেখা শুরু করুন</h2>
             <a className="btn primary" href={DOWNLOAD}>
               ⬇ Kothok ডাউনলোড করুন

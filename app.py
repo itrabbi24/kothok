@@ -30,7 +30,7 @@ import numpy as np
 APP_NAME = "Kothok"          # কথক - "the one who speaks"
 APP_BN = "কথক"
 APP_ID = "Kothok"
-VERSION = "2.10.0"
+VERSION = "2.11.0"
 WEBSITE = "https://rotexit.com"
 UPDATE_REPO = "itrabbi24/kothok"   # GitHub releases are checked for new versions
 UPDATE_ASSET = "Kothok-update.zip"  # app-only zip (no models) attached to every release
@@ -2606,6 +2606,13 @@ class App:
             cands, sel = payload
             self.candwin.show(cands, sel) if cands and self.typer.enabled else self.candwin.hide()
         elif kind == "update":
+            # tell the user (installer users expect to see it) - tray "Update now" or it installs when idle
+            self.notify(f"নতুন ভার্সন {payload} এসেছে। Tray মেনু থেকে 'Update now' চাপুন, "
+                        "নাহলে আপনি ফাঁকা থাকলে নিজে থেকেই আপডেট হয়ে যাবে।")
+            try:
+                self.tray.update_menu()
+            except Exception:
+                pass
             self.install_update_when_idle()
         elif kind == "tray":
             payload()
@@ -2794,6 +2801,8 @@ class App:
                 Item(label, on(lambda t=t: self.set_theme(t)),
                      checked=lambda i, t=t: self.cfg.get("theme", "light") == t, radio=True)
                 for t, label in THEMES.items()])),
+            Item(lambda i: f"Update now ({self.updater.ready[0]})" if self.updater.ready else "Update now",
+                 on(self.update_now), visible=lambda i: bool(self.updater.ready)),
             Item("Auto update", on(self.toggle_auto_update), checked=lambda i: self.cfg.get("auto_update", True),
                  enabled=lambda i: Updater.supported()),
             Menu.SEPARATOR,
@@ -2938,6 +2947,17 @@ class App:
         ctk.set_appearance_mode(theme)
         if hasattr(self, "theme_var"):
             self.theme_var.set(THEMES[theme])
+
+    def update_now(self):
+        """Tray 'Update now': install the downloaded version right away (no idle wait)."""
+        if not self.updater.ready or self.recording or self.busy:
+            return
+        try:
+            self.updater.apply()
+        except Exception:
+            log.exception("update apply failed")
+            return
+        self.quit()
 
     def toggle_auto_update(self):
         self.cfg["auto_update"] = not self.cfg.get("auto_update", True); self.persist()

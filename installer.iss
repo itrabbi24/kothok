@@ -1,4 +1,4 @@
-; Kothok installer (Inno Setup 6). Built by build-portable.ps1 -> dist\Kothok-Setup.exe
+﻿; Kothok installer (Inno Setup 6). Built by build-portable.ps1 -> dist\Kothok-Setup.exe
 ; Per-user install (no admin) into %LOCALAPPDATA%\Programs\Kothok - the folder stays writable,
 ; so the built-in auto updater keeps working exactly like in the portable version.
 #ifndef MyVersion
@@ -13,6 +13,9 @@ AppVersion={#MyVersion}
 VersionInfoVersion={#MyVersion}
 AppPublisher=rotexit.com
 AppPublisherURL=https://rotexit.com
+VersionInfoCompany=rotexit.com
+VersionInfoCopyright=(c) rotexit.com
+VersionInfoDescription=Kothok Setup - offline Bangla voice typing
 AppSupportURL=https://github.com/itrabbi24/kothok
 AppUpdatesURL=https://github.com/itrabbi24/kothok/releases
 DefaultDirName={localappdata}\Programs\Kothok
@@ -27,11 +30,22 @@ UninstallDisplayName=Kothok
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; branded wizard (mascot) - images from tools/make_installer_art.py, 100% + 200% DPI
+WizardImageFile=assets\installer\wizard-100.bmp,assets\installer\wizard-200.bmp
+WizardSmallImageFile=assets\installer\small-100.bmp,assets\installer\small-200.bmp
+WizardImageStretch=no
+DisableWelcomePage=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 AppMutex=Local\Kothok_SingleInstance
 CloseApplications=yes
 LicenseFile=LICENSE
+
+[Messages]
+WelcomeLabel1=Welcome to Kothok (কথক)
+WelcomeLabel2=Offline Bangla + English voice typing and Avro-style Bangla keyboard for Windows.%n%nকথা বলুন বা টাইপ করুন - সব আপনার পিসিতেই, ইন্টারনেট লাগে না।%n%nVersion {#MyVersion} will be installed.
+FinishedHeadingLabel=Kothok is ready!
+FinishedLabel=Press ALT+R anywhere and speak, or press F12 to type Bangla.%n%nকথক চালু হলে tray-তে সবুজ আইকন দেখবেন।
 
 [Tasks]
 Name: "desktopicon"; Description: "Desktop shortcut"; GroupDescription: "Shortcuts:"

@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- Installer side panel (rotexit-style: light, mint blob, dashed orbit, dot grid, floating cards).
+     Rendered at 3x (492x942) by tools/make_installer_art.py, then scaled to 164x314 / 328x628. -->
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@500;700;800&family=Hind+Siliguri:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;width:492px;height:942px;overflow:hidden}
+  body{position:relative;font-family:'DM Sans','Hind Siliguri',sans-serif;
+       background:linear-gradient(180deg,#ffffff 0%,#f4fbf7 60%,#e9f7ef 100%);color:#2f3b3a}
+  .blob{position:absolute;width:560px;height:560px;border-radius:50%;left:-34px;top:470px;
+        background:radial-gradient(circle at 50% 40%,#d6f3e3 0%,#e3f7ec 55%,rgba(227,247,236,0) 72%)}
+  .orbit{position:absolute;left:-60px;top:430px;width:612px;height:520px;border-radius:50%;
+         border:3px dashed #a9dcc2;opacity:.8}
+  .dots{position:absolute;right:22px;top:250px;width:120px;height:120px;
+        background-image:radial-gradient(#cfe5da 3px,transparent 3.5px);background-size:22px 22px}
+  .brand{position:absolute;left:42px;top:46px;display:flex;align-items:center;gap:16px}
+  .tile{width:66px;height:66px;border-radius:20px;background:linear-gradient(#14a863,#006a4e);
+        display:grid;place-items:center;box-shadow:0 10px 24px rgba(0,106,78,.25)}
+  .brand b{font-family:'Hind Siliguri';font-size:52px;line-height:1;color:#2f3b3a}
+  .pill{position:absolute;left:42px;top:150px;padding:9px 18px;border-radius:99px;font-size:17px;
+        font-weight:700;letter-spacing:.12em;color:#2a8a63;background:#e8f6ee;border:2px solid #cdeedc}
+  .pill i{display:inline-block;width:10px;height:10px;border-radius:50%;background:#14a863;margin-right:10px;vertical-align:1px}
+  h1{position:absolute;left:42px;top:200px;margin:0;font-family:'Hind Siliguri';font-weight:700;
+     font-size:72px;line-height:1.08;letter-spacing:-.01em}
+  h1 span{color:#1e8a5f;position:relative}
+  .swoosh{position:absolute;left:44px;top:352px}
+  .sub{position:absolute;left:44px;top:395px;font-size:21px;color:#5d6b68;font-weight:500}
+  .mascot{position:absolute;left:76px;top:478px;width:340px}
+  .card{position:absolute;background:#fff;border-radius:18px;box-shadow:0 12px 28px rgba(20,60,45,.14);
+        display:grid;place-items:center;font-weight:800}
+  .c1{left:30px;top:560px;width:70px;height:70px;font-family:'Hind Siliguri';font-size:40px;color:#1e8a5f}
+  .c2{right:28px;top:640px;width:62px;height:62px;color:#14a863}
+  .foot{position:absolute;left:0;right:0;bottom:26px;text-align:center;font-size:18px;color:#7b8a86;font-weight:500}
+  .foot b{color:#2a8a63}
+</style></head><body>
+  <div class="blob"></div><div class="orbit"></div><div class="dots"></div>
+  <div class="brand">
+    <div class="tile"><svg width="40" height="40" viewBox="0 0 40 40"><rect x="3" y="7" width="34" height="22" rx="9" fill="#fff"/><path d="M9 27 L7 35 L17 29Z" fill="#fff"/>
+      <g fill="#006a4e"><rect x="11" y="15" width="3" height="6" rx="1.5"/><rect x="16" y="12" width="3" height="12" rx="1.5"/><rect x="21" y="10" width="3" height="16" rx="1.5"/><rect x="26" y="13" width="3" height="10" rx="1.5"/></g>
+      <circle cx="34" cy="7" r="5" fill="#f42a41"/></svg></div>
+    <b>কথক</b>
+  </div>
+  <div class="pill"><i></i>OFFLINE VOICE TYPING</div>
+  <h1>বলুন।<br><span>লিখুন।</span></h1>
+  <svg class="swoosh" width="260" height="30" viewBox="0 0 260 30"><path d="M4 18 C70 6 170 4 250 12" fill="none" stroke="#f2b544" stroke-width="5" stroke-linecap="round"/>
+    <path d="M60 26 C120 18 190 17 240 21" fill="none" stroke="#8fd6b4" stroke-width="4" stroke-linecap="round"/></svg>
+  <div class="sub">Bangla + English · Avro typing</div>
+  <img class="mascot" src="../assets/kothok-mascot.png">
+  <!-- mascot already carries its own floating letters; extra cards removed -->
+  <!-- <div class="card c1">অ</div>
+  <div class="card c2"><svg width="30" height="30" viewBox="0 0 24 24"><path d="M4 12.5l5 5L20 6.5" fill="none" stroke="#14a863" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div> -->
+  <div class="foot">by <b>rotexit.com</b></div>
+</body></html>

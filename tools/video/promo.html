@@ -1,0 +1,224 @@
+<!doctype html>
+<!-- Kothok promo video (1080x1920, ~42 s). Deterministic: window.seek(t) draws the frame at time t.
+     tools/video/make_video.py screenshots it frame by frame (headless Edge) and muxes the voice-over. -->
+<html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@500;700;800&family=Hind+Siliguri:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;width:1080px;height:1920px;overflow:hidden}
+  body{font-family:'DM Sans','Hind Siliguri',sans-serif;color:#2f3b3a;position:relative;
+       background:linear-gradient(180deg,#ffffff 0%,#f3fbf6 55%,#e6f6ed 100%)}
+  .bn{font-family:'Hind Siliguri',sans-serif}
+  .abs{position:absolute}
+  /* backdrop (rotexit style) */
+  #blob{left:-200px;top:760px;width:1480px;height:1480px;border-radius:50%;
+        background:radial-gradient(circle at 50% 40%,#d3f2e1 0%,#e2f7eb 50%,rgba(226,247,235,0) 70%)}
+  #orbit{left:-140px;top:700px;width:1360px;height:1100px;border-radius:50%;border:5px dashed #b4e2ca}
+  #dots{right:70px;top:300px;width:260px;height:260px;
+        background-image:radial-gradient(#cfe5da 6px,transparent 7px);background-size:44px 44px}
+  #dots2{left:60px;top:1500px;width:220px;height:220px;
+        background-image:radial-gradient(#d6e9df 6px,transparent 7px);background-size:44px 44px}
+  /* header */
+  #head{left:80px;top:90px;display:flex;align-items:center;gap:26px}
+  .tile{width:110px;height:110px;border-radius:32px;background:linear-gradient(#14a863,#006a4e);
+        display:grid;place-items:center;box-shadow:0 18px 40px rgba(0,106,78,.25)}
+  #head b{font-family:'Hind Siliguri';font-size:84px;line-height:1}
+  #head small{display:block;font-size:30px;color:#6b7b77;font-weight:700;margin-top:4px}
+  .scene{position:absolute;inset:0;opacity:0}
+  .pill{display:inline-block;padding:16px 32px;border-radius:99px;font-size:30px;font-weight:800;letter-spacing:.12em;
+        color:#2a8a63;background:#e8f6ee;border:3px solid #cdeedc}
+  .pill i{display:inline-block;width:16px;height:16px;border-radius:50%;background:#14a863;margin-right:16px;vertical-align:3px}
+  h1{margin:0;font-family:'Hind Siliguri';font-weight:700;font-size:124px;line-height:1.05}
+  h1 span{color:#1e8a5f}
+  h2{margin:0;font-family:'Hind Siliguri';font-weight:700;font-size:92px;line-height:1.15}
+  h2 span{color:#1e8a5f}
+  .card{background:#fff;border-radius:40px;box-shadow:0 30px 70px rgba(20,60,45,.14);border:2px solid #e6efe9}
+  .mascot{width:700px}
+  /* caption */
+  #cap{left:70px;right:70px;bottom:110px;text-align:center;font-family:'Hind Siliguri';font-weight:600;font-size:52px;
+       line-height:1.3;color:#fff;background:rgba(22,48,40,.86);padding:26px 40px;border-radius:30px;opacity:0}
+  /* scene 2 badges */
+  .feat{display:flex;align-items:center;gap:34px;padding:36px 44px;margin-bottom:34px;font-size:58px;font-weight:700}
+  .ico{width:110px;height:110px;border-radius:30px;background:#e8f6ee;display:grid;place-items:center;font-size:60px}
+  /* scene 3 chat */
+  #chat{left:90px;right:90px;top:520px;height:860px;overflow:hidden}
+  #chat .bar{height:120px;background:#f4f7f6;border-bottom:2px solid #e6efe9;display:flex;align-items:center;gap:24px;padding:0 40px;font-size:40px;font-weight:700}
+  .av{width:72px;height:72px;border-radius:50%;background:linear-gradient(#ffd28a,#f2a33a)}
+  .msg{position:absolute;left:40px;max-width:720px;padding:26px 34px;border-radius:30px;background:#f1f4f3;font-size:44px}
+  #input{position:absolute;left:30px;right:30px;bottom:30px;height:130px;border-radius:65px;border:3px solid #dfe9e4;
+         display:flex;align-items:center;padding:0 44px;font-size:46px;font-family:'Hind Siliguri';background:#fff}
+  #caret{display:inline-block;width:4px;height:56px;background:#14a863;margin-left:4px;vertical-align:middle}
+  #ov{left:0;right:0;margin:0 auto;width:fit-content;top:1440px;display:flex;align-items:center;gap:26px;padding:26px 46px;
+      border-radius:99px;background:#13201b;color:#fff;font-size:46px;font-family:'Hind Siliguri';box-shadow:0 20px 50px rgba(0,0,0,.3);white-space:nowrap}
+  #ov .dot{width:26px;height:26px;border-radius:50%;background:#f42a41}
+  #bars{display:flex;gap:10px;align-items:center;height:70px}
+  #bars i{display:block;width:12px;border-radius:6px;background:#3fd18a}
+  /* scene 4 typing */
+  .key{display:inline-grid;place-items:center;min-width:150px;height:150px;padding:0 30px;border-radius:30px;background:#fff;
+       border:3px solid #dbe6e0;box-shadow:0 10px 0 #dbe6e0;font-size:64px;font-weight:800;color:#2f3b3a}
+  #tybox{left:120px;right:120px;top:930px;height:200px;display:flex;align-items:center;padding:0 60px;font-size:96px;font-family:'Hind Siliguri';font-weight:600}
+  #cand{left:200px;top:1160px;width:520px;padding:18px;font-size:58px;font-family:'Hind Siliguri'}
+  #cand div{padding:14px 30px;border-radius:20px}
+  #cand .sel{background:#14a863;color:#fff}
+  /* scene 5 apps */
+  .apps{display:grid;grid-template-columns:1fr 1fr;gap:44px}
+  .app{height:300px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;font-size:52px;font-weight:800}
+  .app i{display:block;width:120px;height:120px;border-radius:34px}
+  /* scene 6 toast */
+  #toast{left:110px;right:110px;top:820px;padding:50px}
+  .btn{display:inline-block;padding:30px 56px;border-radius:26px;background:#2e8b6a;color:#fff;font-size:46px;font-weight:800}
+  .btn2{display:inline-block;padding:30px 56px;border-radius:26px;background:#fff;border:3px solid #dfe9e4;font-size:46px;font-weight:800;color:#2f3b3a}
+</style></head><body>
+<div id="blob" class="abs"></div><div id="orbit" class="abs"></div><div id="dots" class="abs"></div><div id="dots2" class="abs"></div>
+
+<div id="head" class="abs">
+  <div class="tile"><svg width="66" height="66" viewBox="0 0 40 40"><rect x="3" y="7" width="34" height="22" rx="9" fill="#fff"/><path d="M9 27 L7 35 L17 29Z" fill="#fff"/>
+    <g fill="#006a4e"><rect x="11" y="15" width="3" height="6" rx="1.5"/><rect x="16" y="12" width="3" height="12" rx="1.5"/><rect x="21" y="10" width="3" height="16" rx="1.5"/><rect x="26" y="13" width="3" height="10" rx="1.5"/></g>
+    <circle cx="34" cy="7" r="5" fill="#f42a41"/></svg></div>
+  <div><b>কথক</b><small>KOTHOK · by rotexit.com</small></div>
+</div>
+
+<!-- 1 intro -->
+<div class="scene" id="s1">
+  <div class="abs" style="left:80px;top:330px"><span class="pill"><i></i>OFFLINE VOICE TYPING</span></div>
+  <div class="abs" style="left:80px;top:440px"><h1>কথা বলুন।<br><span>কথক লিখে দেবে।</span></h1></div>
+  <img id="m1" class="abs mascot" src="../../assets/kothok-mascot.png" style="left:190px;top:860px">
+</div>
+
+<!-- 2 free/offline -->
+<div class="scene" id="s2">
+  <div class="abs" style="left:80px;top:330px"><h2>ফ্রি বাংলা<br><span>ভয়েস টাইপিং</span></h2></div>
+  <div class="abs" style="left:80px;right:80px;top:640px">
+    <div class="card feat" id="f1"><div class="ico">🔒</div><span class="bn">ইন্টারনেট লাগে না</span></div>
+    <div class="card feat" id="f2"><div class="ico">💻</div><span class="bn">সব আপনার পিসিতেই</span></div>
+    <div class="card feat" id="f3"><div class="ico">💚</div><span class="bn">একদম ফ্রি, ওপেন সোর্স</span></div>
+  </div>
+  <img id="m2" class="abs" src="../../assets/kothok-mascot.png" style="width:380px;right:50px;top:1200px">
+</div>
+
+<!-- 3 dictation demo -->
+<div class="scene" id="s3">
+  <div class="abs" style="left:80px;top:320px"><h2 style="font-size:80px">বলুন — <span>লেখা হয়ে যাবে</span></h2></div>
+  <div id="chat" class="abs card">
+    <div class="bar"><div class="av"></div>Office team</div>
+    <div class="msg bn" style="top:170px">আজকে কখন আসছো? 🙂</div>
+    <div id="input"><span id="itext"></span><span id="caret"></span></div>
+  </div>
+  <div id="ov" class="abs"><div class="dot"></div><span id="ovt">শুনছি…</span><div id="bars"></div></div>
+</div>
+
+<!-- 4 Avro typing -->
+<div class="scene" id="s4">
+  <div class="abs" style="left:80px;top:320px"><h2 style="font-size:84px">Avro-র মতো<br><span>বাংলা টাইপ</span></h2></div>
+  <div class="abs" style="left:80px;top:650px;display:flex;gap:30px;align-items:center">
+    <div class="key" id="kf12">F12</div><div style="font-size:60px">→</div>
+    <div class="key" id="ka">a</div><div class="key" id="km">m</div><div class="key" id="ki">i</div>
+  </div>
+  <div id="tybox" class="abs card"><span id="tyt"></span><span id="caret2" style="display:inline-block;width:5px;height:96px;background:#14a863;margin-left:6px"></span></div>
+  <div id="cand" class="abs card"><div class="sel">আমি</div><div>আমী</div><div>আমিই</div></div>
+</div>
+
+<!-- 5 any app -->
+<div class="scene" id="s5">
+  <div class="abs" style="left:80px;top:320px"><h2 style="font-size:84px">যেকোনো অ্যাপে —<br><span>কার্সর যেখানে, লেখা সেখানে</span></h2></div>
+  <div class="abs apps" style="left:90px;right:90px;top:720px">
+    <div class="card app" id="a1"><i style="background:#2b579a"></i>Word</div>
+    <div class="card app" id="a2"><i style="background:conic-gradient(#ea4335 0 33%,#fbbc05 0 66%,#34a853 0)"></i>Chrome</div>
+    <div class="card app" id="a3"><i style="background:#1877f2"></i>Facebook</div>
+    <div class="card app" id="a4"><i style="background:#25d366"></i>WhatsApp</div>
+  </div>
+</div>
+
+<!-- 6 update -->
+<div class="scene" id="s6">
+  <div class="abs" style="left:80px;top:320px"><h2 style="font-size:84px">আপডেটও<br><span>নিজে থেকেই আসে</span></h2></div>
+  <div id="toast" class="abs card">
+    <div style="display:flex;gap:30px;align-items:center;margin-bottom:34px">
+      <div class="tile" style="width:96px;height:96px;border-radius:28px"><svg width="58" height="58" viewBox="0 0 40 40"><rect x="3" y="7" width="34" height="22" rx="9" fill="#fff"/><path d="M9 27 L7 35 L17 29Z" fill="#fff"/><g fill="#006a4e"><rect x="11" y="15" width="3" height="6" rx="1.5"/><rect x="16" y="12" width="3" height="12" rx="1.5"/><rect x="21" y="10" width="3" height="16" rx="1.5"/><rect x="26" y="13" width="3" height="10" rx="1.5"/></g><circle cx="34" cy="7" r="5" fill="#f42a41"/></svg></div>
+      <div><div style="font-size:48px;font-weight:800">Kothok</div><div class="bn" style="font-size:40px;color:#5d6b68">নতুন ভার্সন এসেছে</div></div>
+    </div>
+    <div style="display:flex;gap:26px"><div class="btn" id="ub">Update now</div><div class="btn2">Later</div></div>
+  </div>
+  <img class="abs" id="m6" src="../../assets/kothok-mascot.png" style="width:400px;left:340px;top:1170px">
+</div>
+
+<!-- 7 outro -->
+<div class="scene" id="s7">
+  <img id="m7" class="abs mascot" src="../../assets/kothok-mascot.png" style="left:190px;top:330px">
+  <div class="abs" style="left:0;right:0;top:1150px;text-align:center">
+    <h2 style="font-size:100px">ফ্রি ডাউনলোড করুন</h2>
+    <div style="margin-top:40px"><span class="btn" style="font-size:60px;padding:34px 70px">kothok.vercel.app</span></div>
+    <div style="margin-top:44px;font-size:40px;color:#6b7b77;font-weight:700">Windows · Offline · Open source · by <span style="color:#2a8a63">rotexit.com</span></div>
+  </div>
+</div>
+
+<div id="cap" class="abs"></div>
+
+<script>
+// timeline (seconds) - voice clips start at VO[i] (see make_video.py)
+const SC = [[0,4.0],[4.0,10.6],[10.6,17.6],[17.6,24.9],[24.9,31.8],[31.8,34.9],[34.9,42.0]];
+const CAP = ["কথা বলুন — কথক লিখে দেবে।",
+  "কথক একটা ফ্রি বাংলা ভয়েস টাইপিং অ্যাপ। ইন্টারনেট লাগে না, সব আপনার পিসিতেই।",
+  "আমি আজকে অফিসে যাচ্ছি, I have a meeting at ten.",
+  "আর Avro-র মতো টাইপও করা যায় — F12 চাপুন, ami লিখুন, হয়ে যাবে আমি।",
+  "Word, Chrome, Facebook, WhatsApp — কার্সর যেখানে, লেখা সেখানে।",
+  "আপডেটও নিজে থেকেই আসে।",
+  "ফ্রি ডাউনলোড করুন — kothok.vercel.app"];
+const $ = id => document.getElementById(id);
+const cl = (x,a=0,b=1) => Math.max(a,Math.min(b,x));
+const ease = x => 1 - Math.pow(1 - cl(x), 3);
+const back = x => { x = cl(x); const c = 1.70158; return 1 + (c+1)*Math.pow(x-1,3) + c*Math.pow(x-1,2); };
+const pop = (el, t, s, d=0.5, dy=60) => { const k = ease((t-s)/d); el.style.opacity = k; el.style.transform = `translateY(${(1-k)*dy}px)`; };
+const DEMO = "আমি আজকে অফিসে যাচ্ছি, I have a meeting at 10.";
+const bars = $("bars"); for (let i=0;i<9;i++) bars.appendChild(document.createElement("i"));
+
+window.seek = function(t){
+  SC.forEach(([a,b],i)=>{
+    const el = $("s"+(i+1)); const fi = cl((t-a)/0.35), fo = cl((b-t)/0.35);
+    el.style.opacity = (t>=a && t<b+0.0001) ? Math.min(fi, i===SC.length-1 ? 1 : fo) : 0;
+  });
+  const si = SC.findIndex(([a,b]) => t>=a && t<b);
+  const cap = $("cap");
+  if (si>=0) { const [a,b]=SC[si]; cap.textContent = CAP[si]; cap.style.opacity = si===SC.length-1 ? 0 : Math.min(cl((t-a-0.2)/0.3), cl((b-t)/0.3)); }
+  // gentle backdrop motion
+  $("orbit").style.transform = `rotate(${t*2}deg)`; $("blob").style.transform = `scale(${1+0.03*Math.sin(t*0.8)})`;
+
+  // 1 intro
+  { const s=SC[0][0]; const m=$("m1"); const k=back((t-s-0.3)/0.7);
+    m.style.transform = `translateY(${(1-k)*300 + Math.sin(t*2.2)*12}px) scale(${0.85+0.15*k})`; m.style.opacity = cl((t-s-0.3)/0.3); }
+  // 2 features
+  { const s=SC[1][0]; pop($("f1"),t,s+0.9); pop($("f2"),t,s+2.6); pop($("f3"),t,s+4.2);
+    const m=$("m2"); m.style.transform=`translateY(${Math.sin(t*2)*14}px) rotate(${Math.sin(t*1.3)*3}deg)`; }
+  // 3 demo: listening while voice plays (11.0-15.1), then text types in
+  { const s=SC[2][0]; const ov=$("ov"); const listenEnd=s+4.5, typeEnd=listenEnd+1.4;
+    pop(ov,t,s+0.2,0.4,40);
+    const lvl = (t>s+0.4 && t<listenEnd);
+    [...bars.children].forEach((b,i)=>{ const h = lvl ? 16+50*Math.abs(Math.sin(t*9+i*1.3)*Math.sin(t*5.3+i)) : 12; b.style.height=h+"px"; });
+    $("ovt").textContent = t<listenEnd ? "শুনছি…" : (t<typeEnd ? "লিখছি…" : "✓ লেখা হয়েছে");
+    $("ov").querySelector(".dot").style.background = t<listenEnd ? "#f42a41" : "#14a863";
+    const n = Math.round(DEMO.length*cl((t-listenEnd)/(typeEnd-listenEnd)));
+    $("itext").textContent = DEMO.slice(0,n);
+    $("caret").style.opacity = (Math.floor(t*2)%2===0 || t<typeEnd) ? 1 : 0; }
+  // 4 typing: F12 at +2.0, a/m/i at +3.4.. then আমি, candidates
+  { const s=SC[3][0]; const press=(el,at)=>{ const d=t-at; el.style.transform = (d>0&&d<0.25)?"translateY(8px)":"none";
+      el.style.boxShadow = (d>0&&d<0.25)?"0 2px 0 #dbe6e0":"0 10px 0 #dbe6e0"; el.style.borderColor = d>0 ? "#14a863":"#dbe6e0"; };
+    press($("kf12"),s+1.9); press($("ka"),s+3.3); press($("km"),s+3.6); press($("ki"),s+3.9);
+    const steps=[[s+3.3,"a"],[s+3.6,"am"],[s+3.9,"ami"],[s+4.5,"আমি"]];
+    let txt=""; steps.forEach(([at,v])=>{ if(t>=at) txt=v; }); $("tyt").textContent = txt;
+    $("tyt").style.color = txt==="আমি" ? "#1e8a5f" : "#2f3b3a";
+    const c=$("cand"); pop(c,t,s+4.0,0.35,30); c.style.display = t>=s+4.0 ? "block":"none";
+    $("caret2").style.opacity = Math.floor(t*2)%2 ? 1:0.2; }
+  // 5 apps
+  { const s=SC[4][0]; ["a1","a2","a3","a4"].forEach((id,i)=>{ const el=$(id); const k=back((t-s-0.3-i*0.9)/0.5);
+      el.style.opacity=cl((t-s-0.3-i*0.9)/0.25); el.style.transform=`scale(${0.6+0.4*k})`; }); }
+  // 6 update toast
+  { const s=SC[5][0]; pop($("toast"),t,s+0.2,0.5,-80); const b=$("ub"); const d=t-(s+1.9);
+    b.style.transform = (d>0&&d<0.2)?"scale(.94)":"none"; b.textContent = d>0.2 ? "✓ Updated" : "Update now";
+    $("m6").style.transform=`translateY(${Math.sin(t*2.4)*14}px)`; }
+  // 7 outro
+  { const s=SC[6][0]; const m=$("m7"); const k=back((t-s-0.2)/0.7);
+    m.style.transform=`scale(${0.7+0.3*k}) translateY(${Math.sin(t*2)*12}px)`; m.style.opacity=cl((t-s-0.2)/0.3); }
+};
+window.seek(0);
+</script>
+</body></html>

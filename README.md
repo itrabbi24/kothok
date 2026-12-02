@@ -1,5 +1,6 @@
 <p align="center">
-  <img src="assets/kothok.png" width="110" alt="Kothok logo">
+  <img src="assets/kothok-mascot.png" width="200" alt="Kothok mascot">
+  <!-- was: <img src="assets/kothok.png" width="110" alt="Kothok logo"> -->
 </p>
 
 <h1 align="center">কথক · Kothok</h1>
@@ -16,7 +17,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/itrabbi24/kothok/releases/latest/download/Kothok-portable.zip"><b>⬇ ডাউনলোড করুন (Kothok-portable.zip)</b></a>
+  <a href="https://github.com/itrabbi24/kothok/releases/latest/download/Kothok-Setup.exe"><b>⬇ ডাউনলোড করুন (Kothok-Setup.exe)</b></a>
+  &nbsp;·&nbsp; <a href="https://github.com/itrabbi24/kothok/releases/latest/download/Kothok-portable.zip">Portable zip</a>
+  &nbsp;·&nbsp; <a href="https://kothok.vercel.app/kothok-demo.mp4">▶ ভিডিও দেখুন</a>
 </p>
 
 <p align="center">
@@ -28,7 +31,15 @@
 
 ---
 
-## 🆕 নতুন কী এসেছে (v2.10)
+## 🆕 v2.11 — নতুন Installer আর আপডেট নোটিফিকেশন
+
+<p align="center"><img src="website/public/features/installer.png" width="560" alt="Kothok installer"></p>
+
+- **Kothok-Setup.exe** — Next চাপলেই ইনস্টল, admin লাগে না। Start menu / Desktop আইকন, চাইলে Windows-এর সাথে চালু।
+- নতুন ভার্সন এলে **Windows নোটিফিকেশন** আর tray মেনুতে **Update now** — এক ক্লিকে আপডেট (না চাপলে ফাঁকা সময়ে নিজে থেকেই)।
+- নতুন mascot আর ডেমো ভিডিও: [kothok.vercel.app](https://kothok.vercel.app/#video)
+
+## নতুন কী এসেছে (v2.10)
 
 <table>
 <tr>
