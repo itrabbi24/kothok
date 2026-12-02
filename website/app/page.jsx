@@ -95,12 +95,14 @@ export default function Home() {
           <div className="wrap hero-grid">
             <div>
               <p className="pill">Windows 10 / 11 · ফ্রি · ওপেন সোর্স</p>
+              {/* was: বলুন, <span className="accent">লেখা হয়ে যাক</span> (voice only; app now also types) */}
               <h1>
-                বলুন, <span className="accent">লেখা হয়ে যাক</span>
+                বলুন <span className="accent">বা লিখুন</span>
               </h1>
+              {/* was: কথক একটা অফলাইন বাংলা + English ভয়েস টাইপিং অ্যাপ। যেকোনো অ্যাপে শর্টকাট চেপে কথা বলুন — লেখা ঠিক
+                কার্সরের জায়গায় বসে যাবে। কোনো ইন্টারনেট বা অ্যাকাউন্ট লাগে না। */}
               <p className="lead">
-                কথক একটা অফলাইন বাংলা + English ভয়েস টাইপিং অ্যাপ। যেকোনো অ্যাপে শর্টকাট চেপে কথা বলুন — লেখা ঠিক
-                কার্সরের জায়গায় বসে যাবে। কোনো ইন্টারনেট বা অ্যাকাউন্ট লাগে না।
+                অফলাইন বাংলা ভয়েস টাইপিং আর Avro-র মতো কীবোর্ড — এক অ্যাপে। Alt+R চেপে বলুন, F12 চেপে লিখুন।
               </p>
               <div className="cta">
                 <a className="btn primary" href={DOWNLOAD}>
