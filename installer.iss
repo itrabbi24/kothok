@@ -52,7 +52,7 @@ Name: "desktopicon"; Description: "Desktop shortcut"; GroupDescription: "Shortcu
 Name: "autostart"; Description: "Start Kothok with Windows"; GroupDescription: "Startup:"
 
 [Files]
-Source: "dist\Kothok\*"; DestDir: "{app}"; Excludes: "config.json,app.log,history.json,typing_learned.json,_update"; \
+Source: "dist\Kothok\*"; DestDir: "{app}"; Excludes: "config.json,app.log,history.json,typing_learned.json,typing_usage.json,_update"; \
     Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]

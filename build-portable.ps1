@@ -24,7 +24,7 @@ $zip = Join-Path $PSScriptRoot 'dist\Kothok-portable.zip'
 if (Test-Path $zip) { Remove-Item $zip -Force }
 # Compress-Archive failed on locked files (AV scanning) - tar.exe ships with Windows 10+
 # Compress-Archive -Path $dist -DestinationPath $zip -CompressionLevel Optimal
-foreach ($f in 'app.log', 'config.json', 'history.json', 'typing_learned.json') { $p = Join-Path $dist $f; if (Test-Path $p) { Remove-Item $p -Force } }
+foreach ($f in 'app.log', 'config.json', 'history.json', 'typing_learned.json', 'typing_usage.json') { $p = Join-Path $dist $f; if (Test-Path $p) { Remove-Item $p -Force } }
 Push-Location (Join-Path $PSScriptRoot 'dist')
 tar.exe -a -c -f 'Kothok-portable.zip' 'Kothok'
 $code = $LASTEXITCODE

@@ -30,7 +30,7 @@ import numpy as np
 APP_NAME = "Kothok"          # কথক - "the one who speaks"
 APP_BN = "কথক"
 APP_ID = "Kothok"
-VERSION = "2.11.0"
+VERSION = "2.11.1"
 WEBSITE = "https://rotexit.com"
 UPDATE_REPO = "itrabbi24/kothok"   # GitHub releases are checked for new versions
 UPDATE_ASSET = "Kothok-update.zip"  # app-only zip (no models) attached to every release
@@ -338,6 +338,11 @@ class KeyboardHook:
             self.esc_cancels = False
             self.on_event("cancel")
             return True
+        # Avro Keyboard / OpenBangla running (v2.11.1): their toggle key is F12 too. We sat first in the hook
+        # chain and swallowed it, so Avro never switched - leave the key (and all typing) to them.
+        if self.typer_vk and vk == self.typer_vk and (down or up) and getattr(self, "external_ime", False):
+            self.typer_down = False
+            return False
         if self.typer_vk and vk == self.typer_vk and (down or up):
             if up and self.typer_down:
                 self.typer_down = False
@@ -385,7 +390,7 @@ class KeyboardHook:
         return self._to_typer(vk, down, up)
 
     def _to_typer(self, vk, down, up):
-        if self.typer and self.typer.enabled:
+        if self.typer and self.typer.enabled and not getattr(self, "external_ime", False):
             return self.typer.key(vk, down, up, self._kb)
         if self.expander:
             return self.expander.key(vk, down, up, self._kb)
@@ -546,6 +551,53 @@ def _distance(a, b):
 
 
 LEARNED_FILE = DATA / "typing_learned.json"   # roman word -> the suggestion the user picked
+USAGE_FILE = DATA / "typing_usage.json"       # v2.11.1: how often each Bangla word was written
+
+
+class WordUsage:
+    """Remembers the words the user writes (typed or dictated) so suggestions put them first.
+    {"words": {bangla: count}, "roman": {roman: {bangla: count}}}. Saved at most every 10 s."""
+
+    def __init__(self):
+        try:
+            d = json.loads(USAGE_FILE.read_text(encoding="utf-8"))
+            self.words, self.roman = dict(d.get("words", {})), dict(d.get("roman", {}))
+        except Exception:
+            self.words, self.roman = {}, {}
+        self.lock = threading.Lock()
+        self.dirty, self.saved = False, 0.0
+
+    def add(self, word, roman=None):
+        word = word.strip()
+        if not word or not re.search(r"[ঀ-৿]", word):
+            return
+        with self.lock:
+            self.words[word] = self.words.get(word, 0) + 1
+            if roman:
+                r = self.roman.setdefault(roman.lower(), {})
+                r[word] = r.get(word, 0) + 1
+            self.dirty = True
+        self.save()
+
+    def add_text(self, text):
+        """Dictated text -> every Bangla word counts once."""
+        for w in re.findall(r"[ঀ-৿]+", text or ""):
+            self.add(w)
+
+    def score(self, word, roman):
+        """Typed with this exact roman spelling weighs most; written anywhere (also by voice) helps too."""
+        return self.roman.get(roman.lower(), {}).get(word, 0) * 3 + self.words.get(word, 0)
+
+    def save(self, force=False):
+        if not self.dirty or (not force and time.monotonic() - self.saved < 10):
+            return
+        with self.lock:
+            data = json.dumps({"words": self.words, "roman": self.roman}, ensure_ascii=False)
+            self.dirty, self.saved = False, time.monotonic()
+        try:
+            USAGE_FILE.write_text(data, encoding="utf-8")
+        except OSError:
+            log.exception("save word usage")
 
 
 class PhoneticTyper:
@@ -567,6 +619,7 @@ class PhoneticTyper:
             self.learned = json.loads(LEARNED_FILE.read_text(encoding="utf-8"))
         except Exception:
             self.learned = {}
+        self.usage = WordUsage()
         threading.Thread(target=self._run, name="Phonetic", daemon=True).start()
 
     def put(self, *op):
@@ -666,6 +719,11 @@ class PhoneticTyper:
 
     def _learn(self):
         """Remember the suggestion picked with the arrow keys for this roman word."""
+        # v2.11.1: every finished Bangla word is counted, so frequent words move up in the list
+        core = re.sub(r"[^A-Za-z0-9`]+$", "", self.buf)
+        word = re.sub(r"[^ঀ-৿]+$", "", self.shown)
+        if core and word:
+            self.usage.add(word, core)
         if self.sel_moved and self.cands:
             core = re.sub(r"[^A-Za-z0-9`]+$", "", self.buf)
             if core:
@@ -687,7 +745,10 @@ class PhoneticTyper:
         if self.dict is None:
             self.dict = AvroDictionary()
         core_classic = self.parse(core)
+        # (was: ranked by distance only) - words the user writes often come first (v2.11.1)
         found = sorted(self.dict.suggest(core), key=lambda w: (_distance(w, core_classic), len(w)))[:8]
+        own = [w for w in self.usage.roman.get(core.lower(), {}) if w not in found]  # e.g. names not in the dictionary
+        found = sorted(found + own, key=lambda w: -self.usage.score(w, core))  # stable: ties keep distance order
         cands = list(dict.fromkeys(found + [core_classic]))
         if core in self.learned:
             cands = list(dict.fromkeys([self.learned[core]] + cands))
@@ -989,7 +1050,7 @@ class Updater:
             "@echo off",
             ":wait",
             f'tasklist /FI "PID eq {os.getpid()}" | find "{os.getpid()}" >nul && (timeout /t 1 /nobreak >nul & goto wait)',
-            f'robocopy "{src}" "{ROOT}" /E /XD models /XF config.json app.log history.json typing_learned.json /R:10 /W:1 /NFL /NDL /NJH /NJS >nul',
+            f'robocopy "{src}" "{ROOT}" /E /XD models /XF config.json app.log history.json typing_learned.json typing_usage.json /R:10 /W:1 /NFL /NDL /NJH /NJS >nul',
             f'rmdir /s /q "{self.staging}"',
             f'start "" "{ROOT / "Kothok.exe"}" --tray',
             'del "%~f0"',
@@ -1721,8 +1782,86 @@ class GUITHREADINFO(ctypes.Structure):
                 ("hwndMoveSize", wintypes.HWND), ("hwndCaret", wintypes.HWND), ("rcCaret", wintypes.RECT)]
 
 
+EXTERNAL_IME_NAMES = ("avro keyboard.exe", "avro.exe", "openbangla-keyboard.exe", "openbangla keyboard.exe")
+
+
+class PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260)]
+
+
+def external_bangla_keyboard():
+    """Name of a running Avro Keyboard / OpenBangla process, or "" (v2.11.1)."""
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    snap = k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snap or snap == wintypes.HANDLE(-1).value:
+        return ""
+    try:
+        pe = PROCESSENTRY32W(dwSize=ctypes.sizeof(PROCESSENTRY32W))
+        ok = k32.Process32FirstW(snap, ctypes.byref(pe))
+        while ok:
+            name = pe.szExeFile.lower()
+            if name in EXTERNAL_IME_NAMES or name.startswith("avro"):
+                return pe.szExeFile
+            ok = k32.Process32NextW(snap, ctypes.byref(pe))
+    finally:
+        k32.CloseHandle(snap)
+    return ""
+
+
+class _VARIANT(ctypes.Structure):
+    _fields_ = [("vt", ctypes.c_ushort), ("r1", ctypes.c_ushort), ("r2", ctypes.c_ushort), ("r3", ctypes.c_ushort),
+                ("val", ctypes.c_longlong)]
+
+
+_ole_ready = False
+
+
+def caret_position_msaa():
+    """Caret rect via MSAA (OBJID_CARET) - works in Chrome, Edge, Electron, Word, new Notepad, where
+    GetGUIThreadInfo reports nothing or a stale caret (v2.11.1: suggestions used to pop up at the mouse)."""
+    global _ole_ready
+    if not _ole_ready:
+        ctypes.windll.ole32.CoInitialize(None); _ole_ready = True
+    gti = GUITHREADINFO(cbSize=ctypes.sizeof(GUITHREADINFO))
+    fg = user32.GetForegroundWindow()
+    tid = user32.GetWindowThreadProcessId(fg, None)
+    hwnd = gti.hwndFocus if user32.GetGUIThreadInfo(tid, ctypes.byref(gti)) and gti.hwndFocus else fg
+    # IID_IAccessible {618736E0-3C3D-11CF-810C-00AA00389B71}
+    iid = (ctypes.c_byte * 16).from_buffer_copy(
+        (0x618736E0).to_bytes(4, "little") + (0x3C3D).to_bytes(2, "little") + (0x11CF).to_bytes(2, "little")
+        + bytes([0x81, 0x0C, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71]))
+    acc = ctypes.c_void_p()
+    if ctypes.windll.oleacc.AccessibleObjectFromWindow(hwnd, ctypes.c_long(-8), ctypes.byref(iid), ctypes.byref(acc)) or not acc:
+        return None
+    try:
+        vtbl = ctypes.cast(ctypes.cast(acc, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+        LP = ctypes.POINTER(ctypes.c_long)
+        loc = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, LP, LP, LP, LP, _VARIANT)(vtbl[22])
+        x, y, w, h = ctypes.c_long(), ctypes.c_long(), ctypes.c_long(), ctypes.c_long()
+        if loc(acc, ctypes.byref(x), ctypes.byref(y), ctypes.byref(w), ctypes.byref(h), _VARIANT(vt=3)) != 0:
+            return None
+        if (x.value, y.value) == (0, 0) or h.value <= 0 or h.value > 200:
+            return None
+        r = wintypes.RECT(); user32.GetWindowRect(fg, ctypes.byref(r))
+        if not (r.left - 50 <= x.value <= r.right + 50 and r.top - 50 <= y.value <= r.bottom + 50):
+            return None  # stale caret from another window
+        return x.value, y.value + h.value + 4
+    finally:
+        ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(vtbl[2])(acc)
+
+
 def caret_position():
-    """Screen position just below the text cursor, or None (Chrome/Electron apps don't report it)."""
+    """Screen position just below the text cursor, or None."""
+    try:
+        p = caret_position_msaa()
+        if p:
+            return p
+    except Exception:
+        log.exception("caret msaa")
     try:
         gti = GUITHREADINFO(cbSize=ctypes.sizeof(GUITHREADINFO))
         tid = user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), None)
@@ -2496,6 +2635,8 @@ class App:
         self.candwin = CandidateWindow(root)
         self.bar.show(self.cfg.get("typing_bar", True) and self.cfg.get("bar_position") != "hidden")
         self._bar_tick()
+        self.hook.external_ime = False
+        self.root.after(1500, self._watch_external_ime)
         self.create_tray()
         self.load_engine_async()
         root.protocol("WM_DELETE_WINDOW", self.hide_window)
@@ -2833,20 +2974,49 @@ class App:
         self.cfg["mode"] = mode; self.persist()
         self.mode_var.set({v: k for k, v in self.mode_map.items()}[mode]); self.refresh_ready()
 
+    def _watch_external_ime(self):
+        """Avro Keyboard / OpenBangla running -> Kothok's own Bangla typing steps aside (v2.11.1)."""
+        try:
+            name = external_bangla_keyboard()
+        except Exception:
+            log.exception("ime watch"); name = ""
+        if bool(name) != self.hook.external_ime:
+            self.hook.external_ime = bool(name)
+            log.info("external Bangla keyboard: %s", name or "none")
+            if name:
+                if self.typer.enabled:
+                    self.typer.reset(); self.typer.enabled = False
+                    self.set_tray_state("idle", "Ready")
+                self.candwin.hide()
+                if not self.cfg.get("avro_hint_shown"):
+                    self.cfg["avro_hint_shown"] = True; self.persist()
+                    self.notify(f"{name.rsplit('.', 1)[0]} চলছে — বাংলা টাইপিং ও F12 ওটাই সামলাবে। "
+                                "Kothok-এর ভয়েস টাইপিং আগের মতোই চলবে।")
+        self.root.after(4000, self._watch_external_ime)
+
     def toggle_phonetic(self):
         """Avro-style typing on/off (F12 by default, like Avro)."""
+        if self.hook.external_ime:  # menu/bar click while Avro runs
+            self.notify("Avro / OpenBangla চলছে — বাংলা টাইপিং ওটা দিয়েই করুন, অথবা ওটা বন্ধ করে Kothok-এরটা চালু করুন।")
+            return
         self.typer.reset()
         self.typer.enabled = not self.typer.enabled
         log.info("phonetic typing %s", "ON" if self.typer.enabled else "OFF")
         if hasattr(self, "typing_btn"):
             self.typing_btn.configure(text="Turn Bangla typing off" if self.typer.enabled else "Turn Bangla typing on",
                                       fg_color=C_RED if self.typer.enabled else C_ACCENT)
-        if not self.recording and not self.busy:
+        # v2.11.1: the big popup near the text on every F12 annoyed the user. The floating bar already shows
+        # বাংলা / EN; the popup now only appears when the bar is hidden, and only the first two times.
+        bar_visible = self.cfg.get("typing_bar", True) and self.cfg.get("bar_position") != "hidden"
+        shown = self.cfg.get("typing_popup_count", 0)
+        # (2026-12-04) user still found it annoying -> popup switched off completely; bar/tray show the state.
+        if False and not bar_visible and shown < 2 and not self.recording and not self.busy:
+            self.cfg["typing_popup_count"] = shown + 1; self.persist()
             if self.typer.enabled:
                 self.overlay.show("বাংলা টাইপিং চালু  —  ami → আমি", C_ACCENT)
             else:
                 self.overlay.show("English টাইপিং", C_GREY)
-            self.root.after(1100, lambda: None if (self.recording or self.busy) else self.overlay.hide())
+            self.root.after(900, lambda: None if (self.recording or self.busy) else self.overlay.hide())
         self.set_tray_state("idle", "বাংলা টাইপিং চালু" if self.typer.enabled else "Ready")
         if hasattr(self, "chip"):
             self.refresh_ready()
@@ -3528,6 +3698,10 @@ class App:
 
     def add_history(self, text):
         self.history.append(text)
+        try:
+            self.typer.usage.add_text(text)  # dictated words count for typing suggestions too (v2.11.1)
+        except Exception:
+            log.exception("word usage")
         self.text.insert("end", text + "\n")
         self.text.see("end")
         words = len(text.split())
@@ -3672,6 +3846,10 @@ class App:
         if self.recording:
             self.stop_recording()
         self.hook.stop()
+        try:
+            self.typer.usage.save(force=True)
+        except Exception:
+            log.exception("save word usage")
         if self.tray:
             self.tray.stop()
         self.root.after(50, self.root.destroy)
