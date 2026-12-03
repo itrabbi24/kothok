@@ -31,3 +31,8 @@ website/out/
 website/.vercel/
 history.json
 typing_learned.json
+
+# promo video tooling + rendered video: kept locally, not in the repo (site is deployed from this PC)
+tools/video/
+website/public/kothok-demo.mp4
+website/public/kothok-demo-poster.jpg
